@@ -50,7 +50,7 @@ def fetch_result(record):
         import kulichki_football as fnk
         selected=dict(id=record['match_id'],home=record['home'],away=record['away'],competition=record['competition'],url=record['source_url'],clock=datetime.fromtimestamp(record['kickoff'],MOSCOW).strftime('%H:%M'))
         return fnk.parse_broadcast(fnk.fetch_html(record['source_url']),selected)
-    return soccer.broadcast(soccer.fetch(record['source_url']),dict(id=record['match_id'],home=record['home'],away=record['away'],competition=record['competition']))
+    return soccer.broadcast(soccer.fetch(record['source_url']),dict(id=record['match_id'],home=record['home'],away=record['away'],competition=record['competition'],url=record['source_url']))
 
 
 def run(days=3,limit=20,write=False,with_model=False,folder=JOURNAL):
