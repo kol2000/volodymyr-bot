@@ -34,7 +34,7 @@ def fetch_html(url):
     if supplemental_url(url):
         return supplemental_fetch(url)
     parts = urlsplit(url)
-    if parts.scheme != 'https' or parts.netloc != 'football.kulichki.net' or not (parts.path == '/' or PATH.fullmatch(parts.path)):
+    if parts.scheme != 'https' or parts.netloc != 'football.kulichki.net' or not (parts.path in ('/', '/trans/') or PATH.fullmatch(parts.path)):
         raise FootballError('invalid_match_url')
     request = urllib.request.Request(url, headers={
         'User-Agent': 'volodymyr-bot/1.0 (+https://github.com/kol2000/volodymyr-bot)',
@@ -104,6 +104,120 @@ def parse_home(html):
     if len(found) > 40:
         raise FootballError('too_many_daily_matches')
     return list(found.values())
+
+
+
+def parse_calendar(html, day):
+    root = Document(html).root
+    heading = "КАЛЕНДАРЬ ОНЛАЙН-ТРАНСЛЯЦИЙ ФУТБОЛЬНЫХ МАТЧЕЙ"
+    archive = "АРХИВЫ ONLINE ТРАНСЛЯЦИЙ"
+
+    if heading not in text(root).upper():
+        raise FootballError("missing_calendar_heading")
+
+    if archive not in text(root).upper():
+        raise FootballError("missing_calendar_archive_boundary")
+
+    found = {}
+    valid_rows = 0
+
+    for row in root.walk():
+        if row.tag != "tr":
+            continue
+
+        cells = [
+            n for n in row.children
+            if isinstance(n, Node) and n.tag == "td"
+        ]
+
+        if len(cells) != 4:
+            continue
+
+        raw_date = text(cells[0]).strip()
+        clock = text(cells[1]).strip()
+
+        if not re.fullmatch(r"\d{2}\.\d{2}\.\d{2}", raw_date):
+            continue
+
+        try:
+            match_day = datetime.strptime(raw_date, "%d.%m.%y").date()
+            datetime.strptime(clock, "%H:%M")
+        except ValueError:
+            raise FootballError("invalid_calendar_date")
+
+        for anchor in cells[2].walk():
+            if anchor.tag != "a":
+                continue
+
+            url = urljoin(BASE, anchor.attrs.get("href", ""))
+            parts = urlsplit(url)
+            path = PATH.fullmatch(parts.path)
+
+            if not path or not valid_url(url) or parts.query or parts.fragment:
+                continue
+
+            label = text(anchor).strip()
+
+            # Archived broadcasts contain a final score.
+            if re.search(r"\s+-\s+\d{1,2}:\d{1,2}\s*$", label):
+                continue
+
+            teams = re.fullmatch(r"(.+?)\s+-\s+(.+)", label)
+
+            if not teams:
+                continue
+
+            competition = text(cells[3]).strip()
+
+            if not competition:
+                raise FootballError("invalid_calendar_competition")
+
+            valid_rows += 1
+
+            if match_day != day or excluded_competition(competition):
+                continue
+
+            item = dict(
+                id=f"fnk:{path[1]}:{path[2]}",
+                url=url,
+                home=teams[1].strip(),
+                away=teams[2].strip(),
+                competition=competition,
+                clock=clock
+            )
+
+            if item["id"] in found and found[item["id"]] != item:
+                raise FootballError("conflicting_calendar_match")
+
+            found[item["id"]] = item
+
+    if not valid_rows:
+        raise FootballError("empty_calendar_structure")
+
+    if len(found) > 40:
+        raise FootballError("too_many_daily_matches")
+
+    return list(found.values())
+
+
+def fetch_daily_selection(fetch, day):
+    try:
+        return parse_home(fetch(BASE + "/?_=" + str(time.time_ns())))
+    except FootballError as error:
+        if str(error) != "missing_daily_selection":
+            raise
+
+        rows = parse_calendar(
+            fetch(BASE + "/trans/?_=" + str(time.time_ns())),
+            day
+        )
+
+        LOG.info(
+            "ФНК: резервный календарь; дата=%s; матчей=%s",
+            day, len(rows)
+        )
+
+        return rows
 
 
 def parse_broadcast(html, selected):
@@ -276,7 +390,7 @@ class KulichkiScoreboard:
                 return [match for match in cached[1] if not excluded_competition(match.competition)], cached[2]
             due = rollover or self.home_at is None or now - self.home_at >= IDLE_INTERVAL
             if due:
-                self.home_list = parse_home(self.fetch(BASE + '/?_=' + str(time.time_ns())))
+                self.home_list = fetch_daily_selection(self.fetch, today)
                 self.home_at = self.clock()
                 self.home_day = datetime.fromtimestamp(self.home_at,MOSCOW).date()
             selected = {row['id']: row for row in self.home_list if not excluded_competition(row['competition'])}

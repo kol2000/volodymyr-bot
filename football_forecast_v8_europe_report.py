@@ -54,7 +54,17 @@ def aggregate(records):
     }
 
 
-def create_report():
+def create_report(leagues=None):
+
+    selected = tuple(ev.LEAGUES) if leagues is None else tuple(leagues)
+
+    ev.require(bool(selected), "Empty league selection")
+    ev.require(len(selected) == len(set(selected)), "Duplicate league")
+    ev.require(
+        all(x in ev.LEAGUES for x in selected),
+        "Unknown league",
+    )
+
     now = datetime.now(timezone.utc)
 
     report = {
@@ -73,7 +83,9 @@ def create_report():
     total_registered = 0
     total_conflicts = 0
 
-    for league, (directory, expected) in ev.LEAGUES.items():
+    for league in selected:
+
+        directory, expected = ev.LEAGUES[league]
 
         folder = ev.STATE / directory
 
@@ -164,7 +176,9 @@ def create_report():
     }
 
     ev.require(
-        total_registered >= 90,
+        total_registered >= sum(
+            ev.LEAGUES[x][1] for x in selected
+        ),
         "Unexpected research observation count",
     )
 
@@ -213,101 +227,143 @@ def atomic_write(path, data):
             os.unlink(temporary)
 
 
+def run_independent(write=False):
+
+    now = datetime.now(timezone.utc)
+
+    completed = {}
+    failures = {}
+
+    for league in ev.LEAGUES:
+
+        print("\n=== INDEPENDENT EVALUATION:", league, "===")
+
+        try:
+            report, generated = create_report(
+                leagues=(league,)
+            )
+
+            if write:
+                atomic_write(
+                    REPORT_DIR / "leagues" / f"{league}.json",
+                    report,
+                )
+
+            completed[league] = report
+
+            data = report["leagues"][league]
+
+            print(
+                league,
+                "| registered:", data["registered"],
+                "| evaluated:", data["evaluated"],
+                "| pending:", data["pending"],
+                "| conflicts:", data["conflicts"],
+            )
+
+        except Exception as error:
+
+            failures[league] = (
+                type(error).__name__ + ": " + str(error)[:500]
+            )
+
+            print("EVALUATION BLOCKED:", league, failures[league])
+
+    full_report = None
+    full_error = None
+
+    if not failures:
+        try:
+            full_report, now = create_report()
+
+            if write:
+                timestamp = now.strftime("%Y%m%dT%H%M%S%fZ")
+
+                history = (
+                    REPORT_DIR / "history"
+                    / f"evaluation_{timestamp}.json"
+                )
+
+                ev.require(
+                    not history.exists(),
+                    "History file already exists",
+                )
+
+                atomic_write(history, full_report)
+                atomic_write(
+                    REPORT_DIR / "latest.json",
+                    full_report,
+                )
+
+        except Exception as error:
+            full_error = (
+                type(error).__name__ + ": " + str(error)[:500]
+            )
+            print("FULL REPORT FAILED:", full_error)
+            full_report = None
+
+    status = {
+        "schema": "bubus_v8_europe_evaluation_status_v1",
+        "generated_utc": now.isoformat(),
+        "complete": full_report is not None,
+        "successful_leagues": list(completed),
+        "failed_leagues": failures,
+        "full_report_error": full_error,
+        "production_eligible": False,
+    }
+
+    if write:
+
+        if not status["complete"]:
+
+            partial = {
+                "schema":
+                    "bubus_v8_europe_evaluation_partial_v1",
+                "generated_utc": now.isoformat(),
+                "complete": False,
+                "production_eligible": False,
+                "leagues": {
+                    league: report["leagues"][league]
+                    for league, report in completed.items()
+                },
+                "failed_leagues": failures,
+                "full_report_error": full_error,
+            }
+
+            atomic_write(
+                REPORT_DIR / "latest_partial.json",
+                partial,
+            )
+
+        atomic_write(
+            REPORT_DIR / "status.json",
+            status,
+        )
+
+    print("\n=== EVALUATION SUMMARY ===")
+    print("Successful leagues:", len(completed))
+    print("Failed leagues:", len(failures))
+    print("Full report:", status["complete"])
+    print("Files modified:", "YES" if write else "NO")
+    print("Production publication: DISABLED")
+
+    return completed, failures, full_report, status
+
+
 def main():
+
     parser = argparse.ArgumentParser()
 
-    parser.add_argument(
-        "--write",
-        action="store_true",
-    )
+    parser.add_argument("--write", action="store_true")
 
     args = parser.parse_args()
 
-    print(
-        "=== BUBUS V8 EUROPE DAILY REPORT ==="
+    completed, failures, full, status = run_independent(
+        write=args.write
     )
 
-    print(
-        "MODE:",
-        "WRITE" if args.write else "DRY RUN",
-    )
-
-    report, now = create_report()
-
-    print()
-    print("=== CHAMPIONSHIPS ===")
-
-    for league, data in report["leagues"].items():
-        print(
-            league,
-            "| registered:", data["registered"],
-            "| evaluated:", data["evaluated"],
-            "| pending:", data["pending"],
-            "| conflicts:", data["conflicts"],
-        )
-
-    print()
-    print("=== TOTAL ===")
-
-    for key in (
-        "registered",
-        "evaluated",
-        "pending",
-        "conflicts",
-    ):
-        print(
-            key + ":",
-            report["total"][key],
-        )
-
-    print(
-        "Corroborated:",
-        report["total"]["corroborated"][
-            "sample_size"
-        ],
-    )
-
-    print(
-        "Provider only:",
-        report["total"]["provider_only"][
-            "sample_size"
-        ],
-    )
-
-    if not args.write:
-        print()
-        print("DRY RUN COMPLETE")
-        print("Files modified: NO")
-        return
-
-    timestamp = now.strftime(
-        "%Y%m%dT%H%M%S%fZ"
-    )
-
-    history = (
-        REPORT_DIR
-        / "history"
-        / f"evaluation_{timestamp}.json"
-    )
-
-    latest = REPORT_DIR / "latest.json"
-
-    ev.require(
-        not history.exists(),
-        "History file already exists",
-    )
-
-    atomic_write(history, report)
-    atomic_write(latest, report)
-
-    print()
-    print("=== SAVED ===")
-    print("History:", history)
-    print("Latest:", latest)
-
-    print("Forecasts modified: NO")
-    print("Results modified: NO")
-    print("Telegram modified: NO")
+    if not status["complete"]:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

@@ -61,14 +61,30 @@ def evaluate(fixtures, published, espn, observations, now):
         if isinstance(prior, dict) and prior.get('score') == list(score):
             try:
                 since = datetime.fromisoformat(prior['first_seen_utc'])
-                if since.tzinfo is None or since > now:
+                last = datetime.fromisoformat(
+                    prior['last_seen_utc']
+                )
+                if (
+                    since.tzinfo is None
+                    or last.tzinfo is None
+                    or not since <= last <= now
+                    or now-last > timedelta(minutes=45)
+                ):
                     since = None
             except (KeyError, TypeError, ValueError):
                 since = None
         if since is None:
-            updated[token] = {'score': list(score), 'first_seen_utc': now.isoformat()}
+            updated[token] = {
+                'score': list(score),
+                'first_seen_utc': now.isoformat(),
+                'last_seen_utc': now.isoformat(),
+            }
             messages.append(label + ' OBSERVE first matching final score; wait >=30m')
             continue
+        updated[token] = dict(
+            prior,
+            last_seen_utc=now.isoformat(),
+        )
         if now - since < timedelta(minutes=30):
             messages.append(label + ' WAIT >=30m stable score')
             continue

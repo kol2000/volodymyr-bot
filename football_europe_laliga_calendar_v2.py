@@ -36,19 +36,26 @@ def normalize_stable(raw_matches):
 
         match_id = match["id"]
 
-        stamp = datetime.fromisoformat(
-            match["date"]
-        )
+        raw_date = match.get("date")
+        stamp = None
 
-        if stamp.tzinfo is None:
+        if raw_date is not None:
+            stamp = datetime.fromisoformat(raw_date)
+
+            if stamp.tzinfo is None:
+                raise RuntimeError(
+                    f"Timezone missing: {match_id}"
+                )
+
+            stamp = stamp.astimezone(timezone.utc)
+        elif match["status"] != "PreMatch":
             raise RuntimeError(
-                f"Timezone missing: {match_id}"
+                f"Missing date for non-upcoming match: {match_id}"
             )
 
-        stamp = stamp.astimezone(timezone.utc)
-
         midnight = (
-            stamp.hour == 0
+            stamp is not None
+            and stamp.hour == 0
             and stamp.minute == 0
             and stamp.second == 0
             and stamp.microsecond == 0
@@ -59,7 +66,11 @@ def normalize_stable(raw_matches):
 
         week = match["gameweek"]["shortname"]
 
-        if midnight:
+        if stamp is None:
+            kickoff = None
+            quality = "DATE_UNCONFIRMED"
+
+        elif midnight:
             kickoff = None
             quality = "TIME_UNCONFIRMED"
         else:
@@ -85,9 +96,9 @@ def normalize_stable(raw_matches):
 
             # Preserve the official API date,
             # even when its time is only a placeholder.
-            "source_date_utc": stamp.isoformat(),
+            "source_date_utc": stamp.isoformat() if stamp is not None else None,
 
-            "date": stamp.date().isoformat(),
+            "date": stamp.date().isoformat() if stamp is not None else None,
 
             "kickoff_utc": kickoff,
 
@@ -128,7 +139,7 @@ def test_status_independence(raw_matches, original_id):
 
     for match in modified:
 
-        if match["status"] == "PreMatch":
+        if match["status"] == "PreMatch" and match.get("date") is not None:
             match["status"] = "FullTime"
             changed += 1
 
@@ -156,6 +167,9 @@ def test_date_independence(raw_matches, original_id):
     changed = 0
 
     for match in modified:
+
+        if match.get("date") is None:
+            continue
 
         stamp = datetime.fromisoformat(
             match["date"]

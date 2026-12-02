@@ -7,7 +7,7 @@ from unittest.mock import Mock,patch
 
 from football_predictions import request,followup,results,estimate,Predictions,team_index,BASE
 from live_football import MOSCOW,FootballError,select_matches
-from test_bot import BotTests
+import test_bot as imported_fixture
 
 DAY=date(2026,10,27)
 NOW=datetime(2026,10,27,18,0,tzinfo=MOSCOW).timestamp()
@@ -128,9 +128,9 @@ class PredictionTests(unittest.TestCase):
 
 
 class PredictionRoutingTests(unittest.TestCase):
-    setUp=BotTests.setUp
-    tearDown=BotTests.tearDown
-    update=BotTests.update
+    setUp=imported_fixture.BotTests.setUp
+    tearDown=imported_fixture.BotTests.tearDown
+    update=imported_fixture.BotTests.update
 
     def test_nickname_batch_goes_to_predictions_not_language_model(self):
         self.store.set('chat_id',-100)
@@ -148,7 +148,7 @@ class PredictionRoutingTests(unittest.TestCase):
 
     def test_same_user_followup_keeps_context(self):
         self.store.set('chat_id',-100)
-        self.store.add_message(dict(chat=dict(id=-100),message_id=500,text='Прогноз',date=NOW,_answer_mode='football_prediction'),human=False)
+        self.store.add_message(dict(chat=dict(id=-100),message_id=500,text='Прогноз',date=__import__('time').time(),_answer_mode='football_prediction'),human=False)
         self.store.set('prediction:context:-100:500',dict(day='2026-10-27',filter='Краснодар Динамо',match_id='one'))
         self.store.remember_session(-100,42,500)
         self.bot.handle(self.update('А счёт?',number=902))

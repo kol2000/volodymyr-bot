@@ -73,7 +73,11 @@ def get_ligue_dates():
     return result
 
 
-def evaluate(as_of=None):
+def evaluate(as_of=None, leagues=None):
+
+    from football_europe_adapter_v1 import select_leagues
+
+    leagues = select_leagues(leagues)
 
     if as_of is None:
         as_of = datetime.now(MOSCOW).date()
@@ -83,15 +87,15 @@ def evaluate(as_of=None):
     ):
         raise TypeError("as_of must be a date")
 
-    season = loader.load_current_matches()
+    season = loader.load_current_matches(leagues=leagues)
 
     matches = season["matches"]
 
-    ligue_dates = get_ligue_dates()
+    ligue_dates = get_ligue_dates() if "Ligue1" in leagues else {}
 
     report = {}
 
-    for league in LEAGUES:
+    for league in leagues:
 
         rows = [
             m for m in matches

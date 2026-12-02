@@ -23,7 +23,7 @@ class WeeklyTests(unittest.TestCase):
             for i, kickoff in enumerate([start.timestamp()-1, start.timestamp(), end.timestamp()-1, end.timestamp()]):
                 r = fixtures.ForecastTests().forecast()
                 r.update(match_id=f's365:{i}', kickoff=kickoff, created=kickoff-3600)
-                write_once(root/'observations'/f'{i}.json', dict(forecast=r, sha256=checksum(r)))
+                write_once(root/'observations'/(identity(r)+'.json'), dict(forecast=r, sha256=checksum(r)))
                 if i == 1:
                     path = root/'results'/(identity(r)+'.json')
                     write_once(path, dict(forecast_sha256=checksum(r), match_id=r['match_id'], competition=r['competition'], actual=0, score_90=[2,1]))
@@ -37,7 +37,7 @@ class WeeklyTests(unittest.TestCase):
     def test_empty(self):
         start, end = period(datetime(2026, 11, 30, 10, tzinfo=MOSCOW))
         text = render({}, start, end)
-        self.assertIn('Прогнозов: 0', text)
+        self.assertIn('Уникальных матчей с прогнозами: 0', text)
         self.assertNotIn('100%', text)
 
     def test_send_once_and_uncertain(self):

@@ -1,0 +1,31 @@
+{
+  "caption": "Fransa Liqa 1   \"Havr\" 1 : 5 PSJ   @idmanvideo",
+  "source": "idmanvideo/7463",
+  "stamp": 1793389945,
+  "children": [
+    7463,
+    7464,
+    7465,
+    7466,
+    7467,
+    7468
+  ],
+  "selected": [
+    {
+      "home": "Гавр",
+      "away": "ПСЖ",
+      "competition": "Чемпионат Франции, 9-й тур",
+      "status": "finished",
+      "home_score": 1,
+      "away_score": 5,
+      "kickoff": 1793383200
+    }
+  ],
+  "posts": [
+    [
+      1200602,
+      1793390047,
+      "🏁 Матч завершён\nЧемпионат Франции, 9-й тур\nГавр — ПСЖ · 1:5\nМатч завершён"
+    ]
+  ]
+}

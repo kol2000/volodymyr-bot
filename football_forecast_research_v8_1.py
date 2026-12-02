@@ -59,7 +59,11 @@ def parse_date(value):
         return None
 
 
-def build_context(as_of=None, season_data=None):
+def build_context(as_of=None, season_data=None, leagues=None, include_today=False):
+
+    from football_europe_adapter_v1 import select_leagues, EXPECTED
+
+    leagues = select_leagues(leagues)
 
     if as_of is None:
         as_of = AS_OF
@@ -90,6 +94,7 @@ def build_context(as_of=None, season_data=None):
             engine.HISTORY,
             engine.SOURCE,
             engine.MAPPING,
+            leagues=leagues,
         )
     )
 
@@ -128,33 +133,35 @@ def build_context(as_of=None, season_data=None):
     # 3. Ligue1 provider dates
     # ---------------------------------------
 
-    (
-        content,
-        states,
-        provider,
-        observation,
-    ) = ligue_monitor.load_previous_observation()
-
     provider_dates = {}
 
-    for row in provider["matches"]:
+    if "Ligue1" in leagues:
+        (
+            content,
+            states,
+            provider,
+            observation,
+        ) = ligue_monitor.load_previous_observation()
 
-        match_id = str(row["match_id"])
+
+        for row in provider["matches"]:
+
+            match_id = str(row["match_id"])
+
+            require(
+                match_id not in provider_dates,
+                f"Duplicate Ligue1 provider ID: {match_id}",
+            )
+
+            provider_dates[match_id] = {
+                "date": parse_date(row.get("date")),
+                "time_status": row.get("time_status"),
+            }
 
         require(
-            match_id not in provider_dates,
-            f"Duplicate Ligue1 provider ID: {match_id}",
+            len(provider_dates) == 306,
+            "Unexpected Ligue1 provider coverage",
         )
-
-        provider_dates[match_id] = {
-            "date": parse_date(row.get("date")),
-            "time_status": row.get("time_status"),
-        }
-
-    require(
-        len(provider_dates) == 306,
-        "Unexpected Ligue1 provider coverage",
-    )
 
     # ---------------------------------------
     # 4. Adapter V4
@@ -162,12 +169,13 @@ def build_context(as_of=None, season_data=None):
 
 
     if season_data is None:
-        fixtures, counts = adapter.load_all()
+        fixtures, counts = adapter.load_all(leagues=leagues)
     else:
         fixtures, counts = season_data
 
     require(
-        len(fixtures) == 1752,
+        Counter(row['competition'] for row in fixtures)
+        == Counter({lg: EXPECTED[lg] for lg in leagues}),
         "Unexpected European calendar size",
     )
 
@@ -245,7 +253,7 @@ def build_context(as_of=None, season_data=None):
 
         league = row["competition"]
 
-        if league not in LEAGUES:
+        if league not in leagues:
             continue
 
         status = row.get("state_status")
@@ -411,7 +419,7 @@ def build_context(as_of=None, season_data=None):
 
     print("\n=== NEW RESULTS BY LEAGUE ===")
 
-    for league in LEAGUES:
+    for league in leagues:
 
         league_new = [
             m for m in additions
@@ -436,7 +444,7 @@ def build_context(as_of=None, season_data=None):
 
         league = row["competition"]
 
-        if league not in LEAGUES:
+        if league not in leagues:
             continue
 
         if row.get("state_status") in ACCEPTED_RESULTS:
@@ -448,7 +456,11 @@ def build_context(as_of=None, season_data=None):
             skipped_future["MISSING_DATE"] += 1
             continue
 
-        if not as_of < day <= until:
+        first_day = as_of if include_today else (
+            as_of + timedelta(days=1)
+        )
+
+        if not first_day <= day <= until:
             continue
 
         upcoming.append((

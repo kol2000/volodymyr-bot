@@ -4,12 +4,12 @@ from types import SimpleNamespace
 from unittest.mock import Mock,patch
 from common import HTMLMessage,Telegram
 from prediction_buttons import decorate,remember,handle
-from test_bot import BotTests
+import test_bot as imported_fixture
 
 class ButtonTests(unittest.TestCase):
- setUp=BotTests.setUp
- tearDown=BotTests.tearDown
- update=BotTests.update
+ setUp=imported_fixture.BotTests.setUp
+ tearDown=imported_fixture.BotTests.tearDown
+ update=imported_fixture.BotTests.update
  def setup_button(self):
   self.store.set('chat_id',-100);self.bot.bot_id=99;self.telegram.call=Mock()
   self.answer=decorate(HTMLMessage('Матчи'),[SimpleNamespace(id='soccer:1',home='Бавария',away='Кёльн',status='scheduled')],date(2026,11,20))

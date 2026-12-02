@@ -40,7 +40,7 @@ def calculate():
     now = datetime.now(timezone.utc)
     today = now.astimezone(MOSCOW).date()
 
-    season = load_current_matches()
+    season = load_current_matches(leagues=("EPL",))
 
     context = research.build_context(
         as_of=today,
@@ -48,6 +48,7 @@ def calculate():
             season["matches"],
             season["counts"],
         ),
+        leagues=("EPL",),
     )
 
     context = overlay.apply_overlay(

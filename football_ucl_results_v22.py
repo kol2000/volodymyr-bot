@@ -108,7 +108,11 @@ def registered_fixtures(conn, calendar, mapping):
             key = (kickoff.isoformat(timespec='seconds'), home, away)
             if key in expected:
                 raise ValueError('Duplicate certified fixture')
-            expected[key] = (rnd, raw_home, raw_away)
+            expected[key] = (
+                rnd,
+                v17.NAMES[raw_home],
+                v17.NAMES[raw_away],
+            )
     rows = conn.execute('''SELECT f.id, f.kickoff_utc, f.home, f.away, r.fixture_id, f.fixture_source
         FROM fixtures f LEFT JOIN results r ON r.fixture_id=f.id
         WHERE f.competition='UCL' ORDER BY f.id''').fetchall()

@@ -135,7 +135,22 @@ def sources_and_coverage():
     out={};reachable=0
     for name,fetch,parse,url in [('ФНК',fnk.fetch_html,fnk.parse_home,fnk.BASE+'/'),('Soccer365',soccer.fetch,lambda text:soccer.listing(text,include_regions=True),soccer.BASE+'/online/&date='+datetime.now(MOSCOW).date().isoformat())]:
         try:
-            html=fetch(url);reachable+=1;rows=parse(html)
+            html=fetch(url);reachable+=1
+            if name=='ФНК':
+                try:
+                    rows=parse(html)
+                except fnk.FootballError as error:
+                    if str(error)!='missing_daily_selection':
+                        raise
+                    rows=fnk.parse_calendar(
+                        fnk.fetch_html(fnk.BASE+'/trans/?_='+str(time.time_ns())),
+                        datetime.now(MOSCOW).date()
+                    )
+                    out[name]=result('ok',
+                        f'Резервный календарь: матчей сегодня {len(rows)}')
+                    continue
+            else:
+                rows=parse(html)
             out[name]=result('ok' if rows else 'unknown',f'Распознано матчей: {len(rows)}'+('' if rows else '; пустой календарь требует сверки'))
             if name=='Soccer365':
                 try:
@@ -149,7 +164,7 @@ def sources_and_coverage():
                         lambda row:soccer.broadcast(soccer.fetch(row['url']),row))
                 except Exception as error:
                     out['Полнота прогнозов']=result('error',type(error).__name__+' при проверке журнала прогнозов')
-        except Exception as error:out[name]=result('error',type(error).__name__+' при получении/разборе данных')
+        except Exception as error:out[name]=result('error',type(error).__name__+': '+str(error)[:200])
     out['Сеть/VPN']=result('ok' if reachable==2 else 'warn','HTTP-доступ к источникам: '+str(reachable)+'/2. VPN на ВМ не управляется; удалённый туннель не перезапускается')
     return out
 
@@ -164,7 +179,7 @@ def forecasts():
     good=not missing and status=='success' and age<3*3600
     failed=command('systemctl','list-units','--state=failed','--no-legend','--plain').splitlines()
     legacy=[line.split()[0] for line in failed if line.startswith('bubus-') and 'forecast-cycle' not in line]
-    return result('warn' if not good or legacy else 'ok',f'Неактивные таймеры: {len(missing)}; цикл {status}, {int(age/60)} мин назад; старые упавшие службы: {len(legacy)}')
+    return result('warn' if not good or legacy else 'ok',f'Неактивные таймеры: {len(missing)}; цикл {status}, {int(age/60)} мин назад; упавшие службы: {len(legacy)}; {', '.join(legacy) or 'нет'}')
 
 
 def backup():

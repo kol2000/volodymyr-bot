@@ -308,7 +308,7 @@ def main():
 
     print("\n=== SEASON DATA ===")
 
-    season = loader.load_current_matches()
+    season = loader.load_current_matches(leagues=(LEAGUE,))
 
     print("Snapshot:", season["snapshot_id"])
 
@@ -328,6 +328,7 @@ def main():
             season["matches"],
             season["counts"],
         ),
+        leagues=(LEAGUE,),
     )
 
     combined = context["combined"]

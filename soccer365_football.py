@@ -55,7 +55,7 @@ def identity(name):
 
 def valid_url(url):
  p=urlsplit(url)
- return p.scheme=='https' and p.netloc=='soccer365.ru' and not p.fragment and bool(re.fullmatch(r'/live/(?:match[12]?|game)-[a-z0-9-]+/|/games/[1-9]\d*/',p.path))
+ return p.scheme=='https' and p.netloc=='soccer365.ru' and not p.fragment and bool(re.fullmatch(r'/live/(?:match|game)(?:[1-9][0-9]{0,2})?-[a-z0-9-]+/|/games/[1-9]\d*/',p.path))
 
 def fetch(url):
  if url!=BASE+'/online/' and not re.fullmatch(re.escape(BASE)+r'/online/&date=20\d{2}-\d{2}-\d{2}',url) and not valid_url(url):raise FootballError('soccer365_invalid_url')

@@ -12,7 +12,12 @@ class CrossSourceTests(unittest.TestCase):
    service=p.Predictions(SimpleNamespace(source=SimpleNamespace(prediction_matches=lambda d,q:matches)),clock=lambda:now)
    req=dict(day=day,filter='ЦСКА — Зенит',match_id=mid)
    with patch('forecast_service.build',return_value={}) as build,patch('forecast_service.register'),patch('forecast_service.render',return_value='verified'),patch.object(service,'fallback',return_value='fallback'):
-    self.assertEqual(service.answer(req),'verified' if ok else 'fallback');self.assertEqual(build.called,ok)
+    self.assertEqual(
+                    service.answer(req),
+                    'verified' if ok else
+                    'Не удалось однозначно подтвердить матч в календаре. '
+                    'Математический прогноз без подтверждённого матча не выдаю.'
+                );self.assertEqual(build.called,ok)
  def test_stats_names(self):
   self.assertEqual(p.canonical('ЦСКА Москва'),p.canonical('ЦСКА'))
   self.assertNotEqual(p.canonical('ЦСКА София'),p.canonical('ЦСКА'))

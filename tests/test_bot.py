@@ -53,15 +53,17 @@ class BotTests(unittest.TestCase):
         self.store.set('chat_id',-100)
         adapter=SettingsDB(self.database)
         adapter.save({'trigger_words':['компот'],'respond_questions':False},adapter.read()['revision'])
-        self.bot.handle(self.update('компот остыл',user=7,number=910))
+        self.bot.handle(self.update('компот остыл',user=7,number=909))
+        self.assertTrue(self.bot.jobs.empty())
+        self.bot.handle(self.update('@parody_bot компот остыл',user=7,number=910))
         self.assertEqual(self.bot.jobs.get_nowait()['trigger_words'],['компот'])
         self.store.set('request:-100',0)
         adapter.save({'trigger_words':[]},adapter.read()['revision'])
         self.bot.handle(self.update('компот остыл',user=7,number=911))
         self.bot.handle(self.update('почему небо синее?',user=8,number=912))
         self.assertTrue(self.bot.jobs.empty())
-        self.bot.handle(self.update('@parody_bot привет',user=8,number=913))
-        self.assertFalse(self.bot.jobs.empty())
+        self.bot.handle(self.update('@parody_bot компот остыл',user=8,number=913))
+        self.assertEqual(self.bot.jobs.get_nowait()['trigger_words'],[])
 
     def test_fast_football_request_is_not_dropped_after_another_conversation(self):
         self.store.set('chat_id',-100)
@@ -186,15 +188,19 @@ class BotTests(unittest.TestCase):
         self.bot.handle(message)
         self.assertEqual(self.bot.jobs.get_nowait()['text'], 'где пивас')
 
-    def test_all_trigger_words_queue_direct_response_with_auto_off(self):
+    def test_all_trigger_words_require_address_with_auto_off(self):
         self.bind()
         for i, word in enumerate(TRIGGER_WORDS, 2):
             with self.subTest(word=word):
                 self.store.set('request:-100', 0)
                 text = f'ну {word.upper()}! опять обсуждаем'
-                self.bot.handle(self.update(text, user=7, number=i))
+                self.bot.handle(self.update(text, user=7, number=i*2))
+                self.assertTrue(self.bot.jobs.empty())
+                self.assertTrue(self.bot.utility_jobs.empty())
+                text = '@parody_bot ' + text
+                self.bot.handle(self.update(text, user=7, number=i*2+1))
                 job = self.bot.jobs.get_nowait()
-                self.assertEqual(job['text'], text)
+                self.assertEqual(job['text'], text.removeprefix('@parody_bot '))
                 self.assertEqual(job['trigger_words'], [word])
                 self.assertFalse(job['automatic'])
                 self.assertFalse(job['random_quote'])
@@ -206,21 +212,21 @@ class BotTests(unittest.TestCase):
             self.bot.handle(self.update('/say@other_bot бубус', user=7, number=3))
         self.assertEqual(self.bot.jobs.qsize(), 0)
 
-    def test_name_inflections_are_canonical_direct_triggers(self):
+    def test_name_inflections_are_canonical_in_addressed_messages(self):
         self.bind()
         for number, (form, name) in enumerate(TRIGGER_FORMS.items(), 2):
             if form == name:
                 continue
             with self.subTest(form=form):
                 self.store.set('request:-100', 0)
-                self.bot.handle(self.update(f'делаем {form.upper()} вумним!', user=7, number=number))
+                self.bot.handle(self.update(f'@parody_bot делаем {form.upper()} вумним!', user=7, number=number))
                 self.assertEqual(self.bot.jobs.get_nowait()['trigger_words'], [name])
 
     def test_screenshot_phrase_at_midnight_queues_one_direct_response(self):
         self.bind()
         midnight = datetime(2026, 10, 5, 0, 1, tzinfo=MOSCOW).timestamp()
         with patch('time.time', return_value=midnight):
-            self.bot.handle(self.update('делаем Володьку Бубуса вумним!', user=7, number=2))
+            self.bot.handle(self.update('@parody_bot делаем Володьку Бубуса вумним!', user=7, number=2))
         self.assertEqual(self.bot.jobs.qsize(), 1)
         job = self.bot.jobs.get_nowait()
         self.assertEqual(job['trigger_words'], ['володька', 'бубус'])
@@ -238,7 +244,7 @@ class BotTests(unittest.TestCase):
         for number, text in enumerate(('КРЫМ НАШ!', 'крым   наш', 'крым\tнаш', 'крым\u00a0наш'), 2):
             with self.subTest(text=text):
                 self.store.set('request:-100', 0)
-                self.bot.handle(self.update(text, user=7, number=number))
+                self.bot.handle(self.update('@parody_bot ' + text, user=7, number=number))
                 self.assertEqual(self.bot.jobs.qsize(), 1)
                 job = self.bot.jobs.get_nowait()
                 self.assertEqual(job['trigger_words'], ['крым наш'])
@@ -246,7 +252,7 @@ class BotTests(unittest.TestCase):
 
     def test_phrase_and_new_words_make_only_one_response(self):
         self.bind()
-        self.bot.handle(self.update('крым наш, крим и ДАГ', user=7, number=2))
+        self.bot.handle(self.update('@parody_bot крым наш, крим и ДАГ', user=7, number=2))
         self.assertEqual(self.bot.jobs.qsize(), 1)
         self.assertEqual(self.bot.jobs.get_nowait()['trigger_words'], ['крым наш', 'крим', 'даг'])
 
@@ -644,14 +650,14 @@ class BotTests(unittest.TestCase):
 
     def test_group_cooldown_is_logged_without_technical_notice(self):
         self.bind()
-        self.bot.handle(self.update('цацыг', number=2))
-        self.bot.handle(self.update('хряк', number=3))
+        self.bot.handle(self.update('Бубус, цацыг', number=2))
+        self.bot.handle(self.update('Бубус, хряк', number=3))
         self.assertEqual(self.bot.jobs.qsize(), 1)
         self.assertEqual(self.telegram.sent, [])
         self.assertEqual(self.store.get('last_skip:-100')['reason'], 'request_cooldown')
         self.store.set('request:-100', 0)
         with patch.object(self.store, 'counts', return_value={'manual': 30}):
-            self.bot.handle(self.update('сосатка', number=4))
+            self.bot.handle(self.update('Бубус, сосатка', number=4))
         self.assertEqual(self.bot.jobs.qsize(), 2)
         self.assertEqual(self.telegram.sent, [])
 
@@ -665,7 +671,7 @@ class BotTests(unittest.TestCase):
                            (base - 60 - i * 16, day, 'manual', -100, 'sent'))
         self.bot.store = Store(self.database)
         with patch.object(self.bot, 'generate', return_value='шо опять надо то'):
-            for number, text in enumerate(('володька', 'где бубуська?', 'крым наш'), 2):
+            for number, text in enumerate(('володька', '@parody_bot где бубуська?', '@parody_bot крым наш'), 2):
                 with patch('bot.time.time', return_value=base + number * 16):
                     self.bot.handle(self.update(text, user=7, number=number))
                     self.assertEqual(self.bot.jobs.qsize(), 1)
@@ -860,19 +866,26 @@ class BotTests(unittest.TestCase):
         self.bot.handle(message)
         self.assertIsNone(self.store.get('tease_target:-200'))
 
-    def test_scheduled_tease_mentions_target_and_normalizes_sent_and_saved_text(self):
+    def test_legacy_scheduled_tease_cannot_bypass_situational_silence(self):
         self.prepare_tease()
         self.assertTrue(self.bot.enqueue_scheduled(-100))
         job = self.bot.jobs.get_nowait()
-        self.assertEqual(job['text'], 'у меня опять интернет пропал')
+
         self.assertTrue(job['automatic'])
         self.assertEqual(job['tease_target']['user_id'], 7)
-        with patch.object(self.bot, 'generate', return_value='ти підтримуєш i немає звязку'):
+
+        with patch('bot.situational_activity.evaluate', return_value=None) as decision, \
+                patch.object(self.bot, 'generate') as generate, \
+                patch.object(self.store, 'claim_send') as claim:
             self.bot.process_job(job)
-        expected = '@frankyvidadim ти пидтримуеш и немае звязку'
-        self.assertEqual(self.telegram.sent[-1], (-100, expected, 17))
-        self.assertEqual(self.store.recent_answers(-100)[0], expected)
-        self.assertEqual(self.store.counts()['automatic'], 1)
+
+        decision.assert_called_once()
+        generate.assert_not_called()
+        claim.assert_not_called()
+
+        self.assertEqual(self.telegram.sent, [])
+        self.assertEqual(self.store.counts().get('automatic', 0), 0)
+
 
     def test_tease_model_instruction_uses_actual_message_and_prevents_repeat_with_mention(self):
         target = self.prepare_tease()
@@ -971,7 +984,7 @@ class BotTests(unittest.TestCase):
         self.assertIsNone(valid_answer('Хорошо, пользователь пишет про интернет'))
         self.assertIsNone(valid_answer('x' * 221))
         self.assertIsNone(valid_answer('<think>reason</think>ответ'))
-        self.assertIsNone(valid_answer('123456789:' + 'A' * 35))
+        self.assertIsNone(valid_answer('токен 123456789:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'))
         self.assertEqual(valid_answer('а шо там опять случилось))'), 'а шо там опять случилось))')
         self.assertEqual(valid_answer('я бот-пародия, ти шо))'), 'я бот-пародия, ти шо))')
 

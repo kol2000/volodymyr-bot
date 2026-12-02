@@ -18,6 +18,18 @@ def correction_request(text, command=''):
     return {'kind': 'correction_add', 'text': match[1]} if match else None
 
 
+
+def correction_subject(value):
+    """Remove only a leading direct address to the bot."""
+    return re.sub(
+        r'^\s*(?:бубус|бубс|бубуська|володька|володько)(?=[\s,!:—–-])[\s,!:—–-]+',
+        '',
+        value,
+        count=1,
+        flags=re.I
+    ).strip()
+
+
 class LearningStore:
     def init_learning(self):
         with self.db() as db:
@@ -102,7 +114,7 @@ class LearningStore:
         return 'подтвердив буду учитывать етот вариант как поправку участника'
 
     def correction_examples(self, chat_id, query, mode, limit=2, user_id=None):
-        wanted = topics(query)
+        wanted = topics(correction_subject(query))
         if not wanted:
             return []
         with self.db() as db:
@@ -115,7 +127,7 @@ class LearningStore:
         for author, request, answer, reason, confirmed, correcting_user, source_id, created, requesting_user in rows:
             # Ordered words preserve negation, direction and conditions. Topic
             # overlap alone cannot distinguish opposite questions.
-            if tuple(words(query)) != tuple(words(request)):
+            if tuple(words(correction_subject(query))) != tuple(words(correction_subject(request))):
                 continue
             if re.search(r'\b(?:сегодня|вчера|завтра|сейчас|сечас|текущ\w*|курс|цен[аыу]|стоимост\w*|стоит|стоят|рубл\w*|грив\w*|доллар\w*|евро|usd|eur|rub|uah)\b|[₽₴$€]', request+' '+answer, re.I):
                 continue
@@ -124,11 +136,11 @@ class LearningStore:
             personal = re.search(r'\b(?:мой|моя|мо[её]|мои|моего|моей|моему|мою|моим|моих|моими|мо[её]м|меня|мне|наш\w*|my|mine|our)\b',request,re.I)
             if personal and (user_id is None or requesting_user != user_id):
                 continue
-            identity = tuple(words(request))
+            identity = tuple(words(correction_subject(request)))
             if identity in seen:
                 continue
             seen.add(identity)
-            subject = topics(request)
+            subject = topics(correction_subject(request))
             shared = wanted & subject
             if shared and len(shared) / len(wanted) >= 0.6 and len(shared) / max(1, len(subject)) >= 0.5:
                 selected.append(dict(author=author, request=request, response=answer, reason=reason,

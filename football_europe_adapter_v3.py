@@ -201,9 +201,11 @@ def load_csv_results(league, fixtures, source_dir=None):
     return results
 
 
-def load_all(source_dir=None):
+def load_all(source_dir=None, leagues=None):
 
-    matches, previous_counts = v2.load_all()
+    leagues = v2.adapter.select_leagues(leagues)
+
+    matches, previous_counts = v2.load_all(leagues=leagues)
 
     result = [
         dict(match)
@@ -211,6 +213,9 @@ def load_all(source_dir=None):
     ]
 
     for league in CSV_LEAGUES:
+
+        if league not in leagues:
+            continue
 
         fixtures = [
             match
@@ -281,7 +286,7 @@ def load_all(source_dir=None):
         )
 
     require(
-        len(result) == 1752,
+        len(result) == v2.adapter.expected_total(leagues),
         "Unexpected match count",
     )
 

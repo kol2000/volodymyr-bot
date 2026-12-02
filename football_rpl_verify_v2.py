@@ -107,8 +107,13 @@ def parse_matchcenter(raw, expected):
 
     short_month = MONTH_SHORT[day.month]
 
+    round_number = int(expected.get("round", ROUND))
+
+    if not 1 <= round_number <= 30:
+        raise ValueError("Invalid round number")
+
     expected_round = (
-        f"{ROUND}-й тур. "
+        f"{round_number}-й тур. "
         f"{day.day} {short_month}, "
         f"{expected['time']}"
     )
@@ -164,7 +169,20 @@ def parse_matchcenter(raw, expected):
             if away_city not in after[:8]:
                 continue
 
-            if "1-й тайм" not in after[:5]:
+            # Match centers may omit halftime information.
+            # Accept the compact completed-match header only
+            # when both team/city pairs surround the final score.
+
+            standard_header = (
+                "1-й тайм" in after[:5]
+            )
+
+            compact_header = (
+                before[-2:] == [home_name, home_city]
+                and after[:2] == [away_name, away_city]
+            )
+
+            if not (standard_header or compact_header):
                 continue
 
             candidates.append({

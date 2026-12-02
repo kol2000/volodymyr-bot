@@ -137,24 +137,17 @@ def publish_immutable(path, data):
             os.unlink(temporary)
 
 
-def main():
+def register_league(league, write=False):
 
-    parser = argparse.ArgumentParser()
-
-    parser.add_argument(
-        "--write",
-        action="store_true",
-    )
-
-    args = parser.parse_args()
+    require(league in LEAGUES, "Unknown league")
 
     print("=== BUBUS V8 EUROPE REGISTRATION ===")
     print(
         "MODE:",
-        "WRITE" if args.write else "DRY RUN",
+        "WRITE" if write else "DRY RUN",
     )
 
-    season = load_current_matches()
+    season = load_current_matches(leagues=(league,))
 
     snapshot_id = season["snapshot_id"]
 
@@ -182,7 +175,7 @@ def main():
     print()
     print("Snapshot:", snapshot_id)
 
-    for league, directory in LEAGUES.items():
+    for league, directory in ((league, LEAGUES[league]),):
 
         folder = ROOT / "state" / directory
 
@@ -487,7 +480,7 @@ def main():
     print()
     print("=== REGISTRATION SUMMARY ===")
 
-    for league in LEAGUES:
+    for league in (league,):
 
         print()
         print(league)
@@ -505,12 +498,12 @@ def main():
     print()
     print("Total new:", len(planned))
 
-    if not args.write:
+    if not write:
 
         print()
         print("DRY RUN COMPLETE")
         print("No observations written")
-        return
+        return {"planned": len(planned), "written": 0}
 
     written = 0
 
@@ -531,6 +524,51 @@ def main():
     print("Bundesliga: UNCHANGED")
     print("EPL: UNCHANGED")
     print("Telegram: UNCHANGED")
+
+    return {"planned": len(planned), "written": written}
+
+
+def run_independent(write=False):
+
+    completed = {}
+    failures = {}
+
+    for league in LEAGUES:
+
+        print("\n=== INDEPENDENT REGISTRATION:", league, "===")
+
+        try:
+            completed[league] = register_league(
+                league, write=write
+            )
+
+        except Exception as error:
+
+            failures[league] = (
+                type(error).__name__ + ": " + str(error)[:500]
+            )
+
+            print("REGISTRATION BLOCKED:", league, failures[league])
+
+    print("\n=== INDEPENDENT REGISTRATION SUMMARY ===")
+    print("Successful leagues:", len(completed))
+    print("Blocked leagues:", len(failures))
+
+    return completed, failures
+
+
+def main():
+
+    parser = argparse.ArgumentParser()
+
+    parser.add_argument("--write", action="store_true")
+
+    args = parser.parse_args()
+
+    completed, failures = run_independent(write=args.write)
+
+    if failures:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

@@ -124,19 +124,26 @@ def normalize(matches):
                 f"Invalid gameweek: {gameweek}"
             )
 
-        stamp = datetime.fromisoformat(
-            match["date"]
-        )
+        raw_date = match.get("date")
+        stamp = None
 
-        if stamp.tzinfo is None:
+        if raw_date is not None:
+            stamp = datetime.fromisoformat(raw_date)
+
+            if stamp.tzinfo is None:
+                raise RuntimeError(
+                    f"Timezone missing: {match_id}"
+                )
+
+            stamp = stamp.astimezone(timezone.utc)
+        elif match["status"] != "PreMatch":
             raise RuntimeError(
-                f"Timezone missing: {match_id}"
+                f"Missing date for non-upcoming match: {match_id}"
             )
 
-        stamp = stamp.astimezone(timezone.utc)
-
         midnight = (
-            stamp.hour == 0
+            stamp is not None
+            and stamp.hour == 0
             and stamp.minute == 0
             and stamp.second == 0
             and stamp.microsecond == 0
@@ -153,7 +160,11 @@ def normalize(matches):
             and stamp > now
         )
 
-        if placeholder:
+        if stamp is None:
+            kickoff_utc = None
+            schedule_status = "DATE_UNCONFIRMED"
+
+        elif placeholder:
 
             kickoff_utc = None
             schedule_status = "DATE_ONLY"
@@ -180,7 +191,7 @@ def normalize(matches):
 
             "gameweek": int(gameweek[1:]),
 
-            "date": stamp.date().isoformat(),
+            "date": stamp.date().isoformat() if stamp is not None else None,
 
             "kickoff_utc": kickoff_utc,
 

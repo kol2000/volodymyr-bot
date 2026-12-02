@@ -182,7 +182,8 @@ class VideoFixture(unittest.TestCase):
         calls=[]
         self.source.history=lambda:calls.append(1) or [self.clip]
         self.poll()
-        self.assertFalse(calls)
+        self.assertEqual(calls,[1])
+        self.assertEqual([e[1] for e in self.edits],[55])
         self.now[0]+=91
         self.poll()
         self.assertEqual(calls,[1])
@@ -258,6 +259,13 @@ class VideoFixture(unittest.TestCase):
         self.clip = Clip('matchpremier', 1, self.now[0], 'Ростов — Акрон 1:0. Иван Игрок 30′', MEDIA)
         self.source = SimpleNamespace(recent=lambda: [self.clip], errors={})
         self.videos = GoalVideos(self.store, self.source, download=lambda url: MP4, clock=lambda: self.now[0])
+        from unittest.mock import patch
+        compressor = patch(
+            'goal_video_media.compact',
+            side_effect=lambda data: data
+        )
+        compressor.start()
+        self.addCleanup(compressor.stop)
         self.edits = []
 
     def tearDown(self):

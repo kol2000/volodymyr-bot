@@ -1,0 +1,11 @@
+[Unit]
+Description=Bubus UCL verified result pipeline
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=botadmin
+WorkingDirectory=/home/botadmin/volodymyr_bot
+ExecStart=/usr/bin/flock -w 120 /home/botadmin/volodymyr_bot/state/football_forward/locks/pipeline.lock /usr/bin/python3 -u -B football_ucl_result_pipeline_v32.py --write
+TimeoutStartSec=900

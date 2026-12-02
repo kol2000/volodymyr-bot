@@ -118,8 +118,8 @@ class GenerationTests(unittest.TestCase):
     def test_standalone_question_has_no_old_bot_output_or_unrelated_human_topic(self):
         self.remember('Сколько стоят карточки Pokémon?',1,human=True)
         self.remember(SECOND,2)
-        with patch('bot.http_json',return_value=self.result('тут я кого потеряв опять')) as model:
-            self.bot.generate(self.job())
+        with patch('bot.http_json',return_value=self.result('проверь питание роутера и температуру корпуса.')) as model:
+            self.bot.generate(self.job('Почему роутер перегревается?'))
         data=json.loads(model.call_args.args[1]['messages'][1]['content'])
         self.assertEqual(data['live_context'],[])
         self.assertEqual(data['context_scope'],'current_request')

@@ -230,7 +230,7 @@ class AttachTests(unittest.TestCase):
     def test_recovery_refuses_other_states_unexpired_or_different_goal(self):
         import time
         variants = [dict(status=s) for s in ('pending','editing','manual_editing','attached','uncertain','failed')]
-        variants += [dict(expires=time.time()+3600), dict(match_id='other'), dict(changed_goal=dict(score=[2, 0]))]
+        variants += [dict(match_id='other'), dict(changed_goal=dict(score=[2, 0]))]
         for variant in variants:
             with self.store.db() as db:
                 db.execute('DELETE FROM goal_video_jobs WHERE message_id=55')
@@ -238,6 +238,15 @@ class AttachTests(unittest.TestCase):
             self.assertEqual(self.recover(), 1, variant)
             self.assertEqual(self.edits, [])
         self.assertEqual(self.calls, [])
+
+    def test_confirmed_finished_goal_allows_unexpired_cancelled_recovery(self):
+        import time
+        self.cancelled(expires=time.time()+3600)
+        self.assertEqual(self.recover(), 0)
+        self.assertEqual(self.status(), 'attached')
+        self.assertEqual(len(self.edits), 1)
+        self.assertEqual(self.recover(), 1)
+        self.assertEqual(len(self.edits), 1)
 
     def test_recovery_rechecks_state_during_download_and_respects_used_clip(self):
         self.cancelled()

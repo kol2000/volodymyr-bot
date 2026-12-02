@@ -369,12 +369,14 @@ class CommunityTests(unittest.TestCase):
         later = time.time() + 61
         self.assertFalse(self.store.busy_chat(-100, later))
 
-    def test_configured_probability_changes_automatic_reaction(self):
+    def test_legacy_probability_does_not_bypass_situational_activity(self):
         self.store.set('automatic', True)
-        self.store.set('activity_probability', 0.06)
-        with patch.object(self.bot.random, 'random', return_value=0.04):
+        self.store.set('activity_probability', 1.0)
+        with patch.object(self.bot.random, 'random', return_value=0.0):
             self.bot.handle(self.update('обычная беседа'))
-        self.assertTrue(self.bot.jobs.get_nowait()['automatic'])
+        self.assertTrue(self.bot.jobs.empty())
+        self.assertTrue(self.bot.utility_jobs.empty())
+        self.assertEqual(self.telegram.sent, [])
 
     def test_new_features_ignore_other_chats_private_users_old_updates_and_foreign_commands(self):
         for number, text in enumerate(('/summary', '/stats', '/help', '/choose кот | собака', '/rules'), 1):

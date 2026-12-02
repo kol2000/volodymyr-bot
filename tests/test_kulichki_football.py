@@ -304,7 +304,9 @@ class SourceTests(unittest.TestCase):
         self.store.set(PREFIX + 'enabled', True)
         self.store.set('salary_bank', 800)
         football = Football(self.store)
-        self.assertIsInstance(football.source, KulichkiScoreboard)
+        from soccer365_football import SupplementedScoreboard
+        self.assertIsInstance(football.source, SupplementedScoreboard)
+        self.assertIsInstance(football.source.primary, KulichkiScoreboard)
         self.assertTrue(football.enabled())
         self.assertEqual(self.store.get('salary_bank'), 800)
 

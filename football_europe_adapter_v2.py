@@ -160,69 +160,59 @@ def classify(league, state):
     )
 
 
-def restore():
+
+def restore(leagues=None):
+
+    leagues = adapter.select_leagues(leagues)
 
     print("\n=== RESTORING CURRENT STATES ===")
 
-    # Ligue 1: verify the complete observation chain.
-    ligue1_audit.audit(verbose=False)
+    if "Ligue1" in leagues:
+        ligue1_audit.audit(verbose=False)
 
     result = {}
 
-    content, states, observation = (
-        seriea.load_previous_observation()
-    )
+    if "SerieA" in leagues:
+        content, states, observation = (
+            seriea.load_previous_observation()
+        )
+        result["SerieA"] = index_states(
+            "SerieA", content, states
+        )
+        print("SerieA:", len(result["SerieA"]), "states")
 
-    result["SerieA"] = index_states(
-        "SerieA", content, states
-    )
+    if "Bundesliga" in leagues:
+        content, states, provider, observation = (
+            bundesliga.load_previous_observation()
+        )
+        result["Bundesliga"] = index_states(
+            "Bundesliga", content, states
+        )
+        print("Bundesliga:", len(result["Bundesliga"]), "states")
 
-    print(
-        "SerieA:",
-        len(result["SerieA"]),
-        "states",
-    )
-
-    content, states, provider, observation = (
-        bundesliga.load_previous_observation()
-    )
-
-    result["Bundesliga"] = index_states(
-        "Bundesliga", content, states
-    )
-
-    print(
-        "Bundesliga:",
-        len(result["Bundesliga"]),
-        "states",
-    )
-
-    content, states, provider, observation = (
-        ligue1.load_previous_observation()
-    )
-
-    result["Ligue1"] = index_states(
-        "Ligue1", content, states
-    )
-
-    print(
-        "Ligue1:",
-        len(result["Ligue1"]),
-        "states",
-    )
+    if "Ligue1" in leagues:
+        content, states, provider, observation = (
+            ligue1.load_previous_observation()
+        )
+        result["Ligue1"] = index_states(
+            "Ligue1", content, states
+        )
+        print("Ligue1:", len(result["Ligue1"]), "states")
 
     return result
 
 
-def load_all():
+def load_all(leagues=None):
+
+    leagues = adapter.select_leagues(leagues)
 
     # First validate the five immutable archives.
-    for league in adapter.EXPECTED:
+    for league in leagues:
         integrity.validate_league(league)
 
-    matches, archives = adapter.load_all()
+    matches, archives = adapter.load_all(leagues=leagues)
 
-    restored = restore()
+    restored = restore(leagues=leagues)
 
     result = []
     counts = Counter()
@@ -287,7 +277,7 @@ def load_all():
         result.append(item)
 
     require(
-        len(result) == 1752,
+        len(result) == adapter.expected_total(leagues),
         "Incorrect unified match count",
     )
 

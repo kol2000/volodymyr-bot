@@ -37,7 +37,7 @@ class FeatureTests(unittest.TestCase):
 
     def answer(self, question='Почему WiFi тормозит?', response='проверь скорость по кабелю.', number=1, user=7):
         self.store.set('request:-100', 0)
-        self.bot.handle(self.update(question, number, user))
+        self.bot.handle(self.update('Бубус, ' + question, number, user))
         job = self.bot.jobs.get_nowait()
         with patch('bot.http_json', return_value={'message': {'content': response}}), \
                 patch.object(self.store, 'claim_send', return_value=1):
@@ -53,7 +53,7 @@ class FeatureTests(unittest.TestCase):
         with patch('bot.http_json', return_value={'message': {'content': 'тогда проверь линию провайдера.'}}) as model:
             self.bot.generate(job)
         data = json.loads(model.call_args.args[1]['messages'][1]['content'])
-        self.assertEqual([r['text'] for r in data['dialogue']], ['Почему WiFi тормозит?', answer['text']])
+        self.assertEqual([r['text'] for r in data['dialogue']], ['Бубус, Почему WiFi тормозит?', answer['text']])
 
     def test_more_uses_own_session_and_raises_only_its_answer_budget(self):
         first = self.answer()
@@ -97,7 +97,7 @@ class FeatureTests(unittest.TestCase):
         followup=self.bot.jobs.get_nowait()
         self.assertEqual(followup['dialogue_id'],first['message_id'])
         self.store.set('request:-100',0)
-        self.bot.handle(self.update('где мой цаца свиноголовин?',4,user=7))
+        self.bot.handle(self.update('Бубус, где мой цаца свиноголовин?',4,user=7))
         self.assertIsNone(self.bot.jobs.get_nowait()['dialogue_id'])
 
     def test_dialogue_never_crosses_chat_and_cycles_are_bounded(self):
@@ -137,7 +137,7 @@ class FeatureTests(unittest.TestCase):
 
     def test_memory_is_claim_with_author_and_time_in_question_prompt(self):
         self.store.memory_action(dict(kind='memory_add', text='встречаемся в субботу в восемь'), -100, 7, 'Иван', 1)
-        self.bot.handle(self.update('Когда договорились встретиться?', 2))
+        self.bot.handle(self.update('Бубус, когда договорились встретиться?', 2))
         job = self.bot.jobs.get_nowait()
         with patch('bot.http_json', return_value={'message': {'content': 'иван записав встречу на субботу.'}}) as model:
             self.bot.generate(job)

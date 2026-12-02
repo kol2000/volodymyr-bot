@@ -60,7 +60,7 @@ def latest_snapshot():
     )
 
 
-def compare_source_results(snapshot):
+def compare_source_results(snapshot, leagues=None):
     """Reject removed or changed historical CSV scores."""
 
     import csv
@@ -73,9 +73,14 @@ def compare_source_results(snapshot):
         ) as f:
             return list(csv.DictReader(f))
 
+    leagues = v3.v2.adapter.select_leagues(leagues)
+
     report = {}
 
     for league, code in update.LEAGUES.items():
+
+        if league not in leagues:
+            continue
 
         filename = f"{league}_2026-27.csv"
 
@@ -117,20 +122,25 @@ def compare_source_results(snapshot):
 
 
 
-def load_current_matches():
+def load_current_matches(leagues=None):
     """Return reconciled European season matches.
 
     The result is based on a validated snapshot and
     the existing V4 reconciliation rules.
     """
 
+    leagues = v3.v2.adapter.select_leagues(leagues)
+
     created, snapshot, manifest = latest_snapshot()
 
-    comparison = compare_source_results(snapshot)
+    comparison = compare_source_results(snapshot, leagues=leagues)
 
-    matches, counts = v4.load_all(source_dir=snapshot)
+    matches, counts = v4.load_all(
+        source_dir=snapshot,
+        leagues=leagues,
+    )
 
-    if len(matches) != EXPECTED_MATCHES:
+    if len(matches) != v3.v2.adapter.expected_total(leagues):
         raise RuntimeError(
             f"Unexpected match count: {len(matches)}"
         )

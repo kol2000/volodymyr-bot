@@ -32,7 +32,91 @@ class V8Unavailable(Exception):
     """V8 cannot safely handle this match."""
 
 
-def forecast_match(match, now=None):
+RESULT_GRACE_SECONDS = 6 * 3600
+
+
+def recent_pending_result(row, now):
+    """Temporarily tolerate a recently started unresolved fixture."""
+
+    if row.get("state_status") != "STATE_UNAVAILABLE":
+        return False
+
+    if row.get("schedule_status") != "TIMED":
+        return False
+
+    for field in (
+        "finished",
+        "home_score",
+        "away_score",
+        "result_source",
+        "result_date",
+    ):
+        if field not in row or row[field] is not None:
+            return False
+
+    try:
+        kickoff = datetime.fromisoformat(
+            row["kickoff_candidate_utc"]
+        )
+
+        if kickoff.tzinfo is None:
+            return False
+
+        day = date.fromisoformat(row["date"])
+
+        if kickoff.astimezone(MOSCOW).date() != day:
+            return False
+
+    except (KeyError, ValueError, TypeError):
+        return False
+
+    elapsed = (now - kickoff).total_seconds()
+
+    return 0 <= elapsed < RESULT_GRACE_SECONDS
+
+
+def single_match_ready(info, now=None):
+    """Allow narrowly defined temporary calendar gaps."""
+
+    now = now or datetime.now(timezone.utc)
+
+    if now.tzinfo is None:
+        raise ValueError("Timezone required")
+
+    if info["quarantined"]:
+        return False
+
+    if info["status"] == "READY_CANDIDATE":
+        return not info["undated"] and not info["unresolved"]
+
+    if info["status"] != "BLOCKED":
+        return False
+
+    if not info["undated"] and not info["unresolved"]:
+        return False
+
+    if any(
+        not recent_pending_result(row, now)
+        for row in info["unresolved"]
+    ):
+        return False
+
+    return all(
+        row.get("competition") == "LaLiga"
+        and row.get("schedule_status") == "DATE_UNCONFIRMED"
+        and row.get("state_status") == "STATE_UNAVAILABLE"
+        and row.get("date") is None
+        and row.get("kickoff_candidate_utc") is None
+        and row.get("finished") is None
+        and row.get("home_score") is None
+        and row.get("away_score") is None
+        and row.get("result_source") is None
+        and row.get("result_date") is None
+        for row in info["undated"]
+    )
+
+
+def calculate_match(match, now=None):
     """Calculate one V8 research forecast.
 
     Returns a formatted message.
@@ -119,12 +203,13 @@ def forecast_match(match, now=None):
     # ---------------------------------------
 
     readiness_report = readiness.evaluate(
-        as_of=as_of
+        as_of=as_of,
+        leagues=(league,),
     )
 
     info = readiness_report["leagues"][league]
 
-    if info["status"] != "READY_CANDIDATE":
+    if not single_match_ready(info, now=now):
         raise V8Unavailable(
             f"League blocked: {league}"
         )
@@ -133,7 +218,7 @@ def forecast_match(match, now=None):
     # 4. Load validated snapshot
     # ---------------------------------------
 
-    season = loader.load_current_matches()
+    season = loader.load_current_matches(leagues=(league,))
 
     if (
         season["snapshot_id"]
@@ -153,6 +238,8 @@ def forecast_match(match, now=None):
             season["matches"],
             season["counts"],
         ),
+        leagues=(league,),
+        include_today=True,
     )
 
     combined = context["combined"]
@@ -274,6 +361,53 @@ def forecast_match(match, now=None):
         verified=False,
     )
 
-    return message
+    score = goals["most_likely_score"]
+
+    if (
+        len(score) != 2
+        or not all(type(x) is int and 0 <= x <= 12 for x in score)
+    ):
+        raise V8Unavailable("Invalid predicted score")
+
+    return {
+        "schema": "bubus_v8_single_forecast_v1",
+        "model": "V8",
+        "engine": "V3",
+        "league": league,
+        "competition": match.competition,
+        "match_id": str(match.id),
+        "calendar_match_id": str(matching[0]["match_id"]),
+        "home": match.home,
+        "away": match.away,
+        "kickoff": match.kickoff,
+        "created_utc": now.isoformat(),
+        "snapshot_id": season["snapshot_id"],
+        "training_before": as_of.isoformat(),
+        "history_count": len(past),
+        "probabilities": {
+            "home": probs[0],
+            "draw": probs[1],
+            "away": probs[2],
+        },
+        "expected_goals": {
+            "home": goals["expected_home"],
+            "away": goals["expected_away"],
+        },
+        "over": {
+            str(k): v
+            for k, v in goals["over"].items()
+        },
+        "btts": goals["btts"],
+        "score": list(score),
+        "message": message,
+        "verified": False,
+        "production_eligible": False,
+    }
+
+
+def forecast_match(match, now=None):
+    """Backward-compatible formatted research forecast."""
+
+    return calculate_match(match, now=now)["message"]
 
 

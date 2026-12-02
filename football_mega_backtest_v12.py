@@ -141,6 +141,56 @@ def parse_rus_csv(path):
 GAME_RE=re.compile(r'^\s*(?:\d{1,2}:\d\d\s+)?(.+?)\s+\(([A-Z]{3})\)\s+v\s+(.+?)\s+\(([A-Z]{3})\)\s+(\d{1,2})-(\d{1,2})(?=\s|$)')
 DATE_RE=re.compile(r'^\s*(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)\s+([A-Za-z]{3})\s+(\d{1,2})(?:\s+(\d{4}))?\s*$')
 
+
+def regulation_score(line, match):
+    """Extract 90-minute score, never penalty or extra-time totals."""
+
+    hg, ag = map(int, match.groups()[-2:])
+
+    suffix = line[match.end():].strip()
+
+    if re.search(r'pen\.|a\.e\.t\.|aet|shootout|extra.time',
+                 suffix, re.I):
+
+        details = re.fullmatch(
+            r'(?:pen\.\s+\d{1,2}-\d{1,2}\s+)?'
+            r'a\.e\.t\.\s*'
+            r'\((\d{1,2})-(\d{1,2}),\s*'
+            r'(\d{1,2})-(\d{1,2})\)',
+            suffix,
+            re.I,
+        )
+
+        if details is None:
+            raise ValueError(
+                "Unrecognized extra-time score: " + line
+            )
+
+        regular = (
+            int(details.group(1)),
+            int(details.group(2)),
+        )
+
+        if "pen." in suffix.lower():
+            final = re.match(
+                r'pen\.\s+(\d{1,2})-(\d{1,2})',
+                suffix,
+                re.I,
+            )
+            after_extra = tuple(map(int, final.groups()))
+        else:
+            after_extra = (hg, ag)
+
+        if any(a < b for a,b in zip(after_extra,regular)):
+            raise ValueError(
+                "Extra-time score inconsistent: " + line
+            )
+
+        return regular
+
+    return hg, ag
+
+
 def parse_ucl_txt(path,season):
     text=text_decode(path.read_bytes())
     current=None;year=int(season[:4]);rows=[];skipped=[];headers=0
@@ -156,7 +206,8 @@ def parse_ucl_txt(path,season):
             if current is None:raise ValueError(f'Found game before date {path}:{i}')
             home,_,away,_,hg,ag=m.groups()
             home=home.strip();away=away.strip()
-            rows.append(Match(current,'UCL',home,away,int(hg),int(ag),f'{path}:{i}'))
+            hg,ag=regulation_score(line,m)
+            rows.append(Match(current,'UCL',home,away,hg,ag,f'{path}:{i}'))
         elif re.search(r'\s+v\s+',line) and re.search(r'\d+-\d+',line):
             skipped.append((i,line.strip()[:135]))
     print('UCL',season,'parsed games',len(rows),'date headings',headers,'unparsed candidate game lines',len(skipped),flush=True)

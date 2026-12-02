@@ -344,13 +344,42 @@ def normalize_match(league, row):
     }
 
 
-def load_all():
+
+def select_leagues(leagues=None):
+    if leagues is None:
+        return tuple(EXPECTED)
+
+    if isinstance(leagues, str):
+        raise ValueError("Expected a sequence of leagues")
+
+    selected = tuple(leagues)
+
+    if not selected:
+        raise ValueError("Empty league selection")
+
+    if any(not isinstance(x, str) or x not in EXPECTED
+           for x in selected):
+        raise ValueError("Unknown league")
+
+    if len(selected) != len(set(selected)):
+        raise ValueError("Duplicate league")
+
+    return tuple(x for x in EXPECTED if x in selected)
+
+
+def expected_total(leagues=None):
+    return sum(EXPECTED[x] for x in select_leagues(leagues))
+
+
+def load_all(leagues=None):
+
+    leagues = select_leagues(leagues)
 
     all_matches = []
 
     archives = {}
 
-    for league in EXPECTED:
+    for league in leagues:
 
         archive, manifest, calendar = (
             load_archive(league)
@@ -398,7 +427,7 @@ def load_all():
     )
 
     require(
-        len(all_matches) == 1752,
+        len(all_matches) == expected_total(leagues),
         "Unexpected European match total",
     )
 

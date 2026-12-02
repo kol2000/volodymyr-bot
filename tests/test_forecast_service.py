@@ -15,9 +15,27 @@ class ForecastTests(unittest.TestCase):
   engine=Predictions(None,fetcher=lambda u: (_ for _ in ()).throw(FootballError('offline')),clock=lambda:1900000000)
   return service.build(engine,self.match(competition),model=lambda d:{'score':[2,1]})
  def test_all_competitions(self):
-  for c in ['Чемпионат Англии','Чемпионат Испании','Чемпионат Италии','Чемпионат Франции','Чемпионат Германии','Премьер-лига России','Премьер-лига, 15-й тур','Кубок России','Лига чемпионов УЕФА','Лига Европы УЕФА','Лига наций УЕФА','Товарищеские матчи (сборные)','Чемпионат мира - Квалификация']:
+  for c in ['Премьер-лига, 15-й тур','Кубок России','Лига Европы УЕФА','Лига наций УЕФА','Товарищеские матчи (сборные)','Чемпионат мира - Квалификация']:
    with self.subTest(c=c),patch.object(service,'national_estimate',return_value=None):
     r=self.forecast(c);self.assertEqual(r['score'],[2,1]);self.assertNotIn('Основное время:',str(service.render(r)));self.assertIn('<i>',str(service.render(r)));self.assertIsNone(r['probabilities'])
+ def test_v8_leagues_never_use_model_fallback(self):
+  from unittest.mock import Mock
+  import football_forecast_router as router
+
+  engine=Predictions(None,clock=lambda:1900000000)
+  engine.page=Mock(side_effect=AssertionError("Legacy called"))
+  model=Mock(side_effect=AssertionError("Ollama called"))
+
+  for competition in router.LEAGUES:
+   with self.subTest(competition=competition):
+    with patch.object(router,"calculate",
+        side_effect=router.ForecastUnavailable("offline")):
+     with self.assertRaisesRegex(ValueError,"V8 unavailable"):
+      service.build(engine,self.match(competition),model)
+
+  engine.page.assert_not_called()
+  model.assert_not_called()
+
  def test_no_fake_probabilities_or_future(self):
   r=self.forecast();self.assertEqual(r['method'],'model_estimate')
   with self.assertRaises(ValueError):service.validate(dict(r,created=r['kickoff']))

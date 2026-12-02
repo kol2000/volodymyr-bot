@@ -1,0 +1,8 @@
+[Unit]
+Description=Bubus UCL verified result pipeline
+[Timer]
+OnCalendar=*:10,40
+Persistent=true
+RandomizedDelaySec=60
+[Install]
+WantedBy=timers.target

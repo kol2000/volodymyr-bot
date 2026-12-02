@@ -847,6 +847,12 @@ def goal_match_reason(clip, job, now):
     if clip.timestamp > now + 120:
         return 'future_publication'
     text = goal_evidence_text(clip.text).casefold()
+
+    # Explicit own-goal evidence must not be bypassed
+    # by any of the fallback matching algorithms.
+    if (re.search(r'\bв\s+свои\b|\bавтогол\b', text)
+            and job['goal'].get('kind') != 'own-goal'):
+        return 'goal_type_mismatch'
     if re.search(r'отмен[её]н|отмена|офсайд|вне игры|disallowed|no goal|l[eə]ğv|qeydə alınmadı|qeyde alinmadi|обзор|highlights|все голы', text):
         return 'cancelled_or_compilation'
     # An aggregate score in parentheses is not the score of this fixture.

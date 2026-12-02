@@ -25,9 +25,17 @@ def require(condition, message):
         raise RuntimeError(message)
 
 
-def load_all(source_dir=None):
+def load_all(source_dir=None, leagues=None):
 
-    matches, _ = v3.load_all(source_dir=source_dir)
+    leagues = v3.v2.adapter.select_leagues(leagues)
+
+    matches, previous_counts = v3.load_all(
+        source_dir=source_dir,
+        leagues=leagues,
+    )
+
+    if "LaLiga" not in leagues:
+        return matches, previous_counts
 
     provider, records, source_sha = (
         audit.load_provider()
@@ -128,7 +136,7 @@ def load_all(source_dir=None):
     )
 
     require(
-        len(result) == EXPECTED_TOTAL,
+        len(result) == v3.v2.adapter.expected_total(leagues),
         "Unexpected European match count",
     )
 

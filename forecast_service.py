@@ -48,6 +48,203 @@ def validate(record):
     return record
 
 
+def build_rpl(service, match):
+    """Build a strict RPL-Ensemble50 forecast."""
+
+    from football_forecast_router import (
+        calculate, ForecastUnavailable,
+    )
+
+    now = service.clock()
+
+    try:
+        value = calculate(
+            match,
+            now=datetime.fromtimestamp(now, timezone.utc),
+        )
+
+    except ForecastUnavailable as error:
+        raise ValueError(
+            "RPL unavailable: " + str(error)
+        ) from error
+
+    if value["model"] != "RPL-Ensemble50":
+        raise ValueError("Unexpected RPL model")
+
+    probabilities = [
+        value["probabilities"][key]
+        for key in ("home", "draw", "away")
+    ]
+
+    record = dict(
+        schema=VERSION,
+        match_id=match.id,
+        competition=match.competition,
+        kind="rpl",
+        home=match.home,
+        away=match.away,
+        kickoff=match.kickoff,
+        created=now,
+        market="90_minutes_1x2",
+        source_url=getattr(match, "url", ""),
+        source_checked=getattr(match, "checked", 0),
+        production_eligible=False,
+        probabilities=probabilities,
+        score=value["score"],
+        method="rpl_ensemble50",
+        model_version="RPL-Ensemble50",
+        engine_version="RPL-V5+coherent-score-v9",
+        confidence="research",
+        training_before=value["training_before"],
+        expected_goals=value["expected_goals"],
+        score_probability=value["score_probability"],
+        over=value["over"],
+        btts=value["btts"],
+        candidate_probabilities=value["candidate_probabilities"],
+        evidence=[dict(
+            snapshot_id=value["snapshot_id"],
+            history_count=value["history_count"],
+            verified_results=value["verified_results"],
+            league="RPL",
+        )],
+    )
+
+    if service.clock() >= match.kickoff:
+        raise ValueError("Match started during RPL calculation")
+
+    return validate(record)
+
+
+def build_ucl(service, match):
+    """Build a strict UCL mathematical forecast."""
+
+    from football_forecast_router import (
+        calculate, ForecastUnavailable,
+    )
+
+    now = service.clock()
+
+    try:
+        value = calculate(
+            match,
+            now=datetime.fromtimestamp(now, timezone.utc),
+        )
+    except ForecastUnavailable as error:
+        raise ValueError(
+            "UCL unavailable: " + str(error)
+        ) from error
+
+    if value["model"] != "UCL-Poisson12-or-Elo":
+        raise ValueError("Unexpected UCL model")
+
+    record = dict(
+        schema=VERSION,
+        match_id=match.id,
+        competition=match.competition,
+        kind="champions_league",
+        home=match.home,
+        away=match.away,
+        kickoff=match.kickoff,
+        created=now,
+        market="90_minutes_1x2",
+        source_url=getattr(match, "url", ""),
+        source_checked=getattr(match, "checked", 0),
+        production_eligible=False,
+        probabilities=[
+            value["probabilities"][key]
+            for key in ("home", "draw", "away")
+        ],
+        score=value["score"],
+        method="ucl_poisson_elo",
+        model_version="UCL-Poisson12-or-Elo",
+        engine_version=value["engine_version"],
+        confidence="research",
+        training_before=value["training_before"],
+        expected_goals=value["expected_goals"],
+        score_probability=value["score_probability"],
+        over=value["over"],
+        btts=value["btts"],
+        used_engine=value["used"],
+        round=value["round"],
+        evidence=[dict(
+            snapshot_id=value["snapshot_id"],
+            history_count=value["history_count"],
+            verified_results=value["verified_results"],
+            league="UCL",
+        )],
+    )
+
+    if service.clock() >= match.kickoff:
+        raise ValueError("Match started during UCL calculation")
+
+    return validate(record)
+
+
+def build_v8(service, match):
+    """Build a structured V8 forecast without legacy fallback."""
+
+    from football_forecast_router import calculate, ForecastUnavailable
+
+    now = service.clock()
+
+    try:
+        value = calculate(
+            match,
+            now=datetime.fromtimestamp(now, timezone.utc),
+        )
+    except ForecastUnavailable as error:
+        raise ValueError("V8 unavailable: " + str(error)) from error
+
+    probabilities = [
+        value["probabilities"][key]
+        for key in ("home", "draw", "away")
+    ]
+
+    total = sum(probabilities)
+
+    if abs(total - 1) > 0.001:
+        raise ValueError("Invalid V8 probability sum")
+
+    probabilities = [p / total for p in probabilities]
+
+    record = dict(
+        schema=VERSION,
+        match_id=match.id,
+        competition=match.competition,
+        kind=competition_kind(match.competition),
+        home=match.home,
+        away=match.away,
+        kickoff=match.kickoff,
+        created=now,
+        market="90_minutes_1x2",
+        source_url=getattr(match, "url", ""),
+        source_checked=getattr(match, "checked", 0),
+        production_eligible=False,
+        probabilities=probabilities,
+        score=value["score"],
+        method="v8_ensemble",
+        model_version="V8",
+        engine_version=value["engine"],
+        confidence="research",
+        training_before=value["training_before"],
+        expected_goals=value["expected_goals"],
+        over=value["over"],
+        btts=value["btts"],
+        message=value["message"],
+        evidence=[dict(
+            snapshot_id=value["snapshot_id"],
+            calendar_match_id=value["calendar_match_id"],
+            history_count=value["history_count"],
+            league=value["league"],
+        )],
+    )
+
+    if service.clock() >= match.kickoff:
+        raise ValueError("Match started during V8 calculation")
+
+    return validate(record)
+
+
 def build(service, match, model=None):
     from football_predictions import BASE, LEAGUES, canonical, team_index, results, estimate
     from live_football import MOSCOW, FootballError
@@ -55,6 +252,25 @@ def build(service, match, model=None):
     if match.status!='scheduled' or now>=match.kickoff: raise ValueError('not a pre-match fixture')
     kind=competition_kind(match.competition)
     if not kind: raise ValueError('unsupported competition')
+
+    # Five supported European leagues must use V8.
+    # Calculation failure must not trigger a legacy forecast.
+    from football_forecast_router import supported
+
+    if supported(match):
+
+        from football_forecast_router import family_for_competition
+
+        family = family_for_competition(match.competition)
+
+        if family == "RPL-Ensemble50":
+            return build_rpl(service, match)
+
+        if family == "UCL-Poisson12-or-Elo":
+            return build_ucl(service, match)
+
+        return build_v8(service, match)
+
     day=datetime.fromtimestamp(match.kickoff,MOSCOW).date()
     cutoff=min(day,datetime.fromtimestamp(now,MOSCOW).date())
     record=dict(schema=VERSION,match_id=match.id,competition=match.competition,kind=kind,
@@ -131,7 +347,79 @@ def national_estimate(home, away, cutoff, db=None):
 def render(record):
     from common import HTMLMessage,bubus_spelling
     from live_football import MOSCOW
-    validate(record);h,a=record['home'],record['away'];s=record['score'];p=record['probabilities']
+    validate(record)
+
+    if record["method"] in (
+        "rpl_ensemble50", "ucl_poisson_elo"
+    ):
+
+        h, a = record["home"], record["away"]
+        p = record["probabilities"]
+        score = record["score"]
+        goals = record["expected_goals"]
+
+        outcome = max(range(3), key=lambda i: p[i])
+
+        pick = (
+            "Победа " + h,
+            "Ничья",
+            "Победа " + a,
+        )[outcome]
+
+        lines = [
+            f"⚽ <b>Прогноз: {escape(h)} — {escape(a)}</b>",
+            datetime.fromtimestamp(
+                record["kickoff"], MOSCOW
+            ).strftime("%d.%m %H:%M МСК"),
+            "",
+            "<b>Вероятности исходов:</b>",
+            f"П1: {p[0]:.1%}",
+            f"Х: {p[1]:.1%}",
+            f"П2: {p[2]:.1%}",
+            "",
+            f"Наиболее вероятный исход: <b>{escape(pick)}</b>",
+            f"Наиболее вероятный счёт: <b>{score[0]}:{score[1]}</b>",
+            f"Вероятность этого счёта: {record['score_probability']:.1%}",
+            "",
+            "<b>Ожидаемые голы:</b>",
+            f"{escape(h)}: {goals['home']:.2f}",
+            f"{escape(a)}: {goals['away']:.2f}",
+            "",
+            "<b>Тоталы:</b>",
+        ]
+
+        for line in ("1.5", "2.5", "3.5", "4.5"):
+            lines.append(
+                f"ТБ {line}: {record['over'][line]:.1%}"
+            )
+
+        lines += [
+            "",
+            f"Обе забьют: {record['btts']:.1%}",
+            "",
+            "<i>Модель "
+            + escape(record["model_version"])
+            + ". Экспериментальный математический прогноз.</i>",
+        ]
+
+        if record["method"] == "ucl_poisson_elo":
+            lines.append(
+                "Метод расчёта: "
+                + escape(record["used_engine"])
+            )
+
+        return bubus_spelling(
+            HTMLMessage("\n".join(lines))
+        )
+
+    if record["method"] == "v8_ensemble":
+        return bubus_spelling(HTMLMessage(
+            escape(record["message"])
+            + "\n\n"
+            + "Экспериментальная математическая модель V8."
+        ))
+
+    h,a=record['home'],record['away'];s=record['score'];p=record['probabilities']
     outcome=max(range(3),key=lambda i:p[i]) if p else (0 if s[0]>s[1] else 2 if s[0]<s[1] else 1)
     pick=('победа '+h,'ничья','победа '+a)[outcome]
     label={'recent_form_poisson':'Расчёт по предыдущим матчам чемпионатов','national_elo':'Экспериментальный рейтинг сборных; место проведения не подтверждено','model_estimate':'Оценка модели без подтверждённой свежей статистики','neutral_prior':'Нейтральный базовый сценарий: статистика и модель недоступны'}[record['method']]
@@ -157,9 +445,46 @@ def write_once(path, value):
     return True
 
 
-def identity(record):
+def model_family(record):
+    method = record.get("method")
+
+    if method == "v8_ensemble":
+        return "V8"
+
+    if method == "rpl_ensemble50":
+        return "RPL-Ensemble50"
+
+    if method == "ucl_poisson_elo":
+        return "UCL-Poisson12-or-Elo"
+
+    return "legacy"
+
+
+def fixture_identity(record):
     from soccer365_football import identity as team_id
-    return checksum(dict(kind=record['kind'],home=team_id(record['home']),away=team_id(record['away']),kickoff=record['kickoff']))[:32]
+
+    return checksum(dict(
+        kind=record["kind"],
+        home=team_id(record["home"]),
+        away=team_id(record["away"]),
+        kickoff=record["kickoff"],
+    ))[:32]
+
+
+def identity(record):
+
+    base = fixture_identity(record)
+
+    family = model_family(record)
+
+    if family != "legacy":
+        return checksum(dict(
+            fixture=base,
+            model=family,
+        ))[:32]
+
+    # Preserve all historical Legacy identifiers.
+    return base
 
 
 def register(record, folder=JOURNAL):
@@ -167,14 +492,30 @@ def register(record, folder=JOURNAL):
     if time.time() >= record["kickoff"]: raise ValueError("registration after kickoff")
     for existing_path in (Path(folder)/'observations').glob('*.json'):
         existing=read_observation(existing_path)
-        if existing['match_id']==record['match_id']:
-            if any(existing[k]!=record[k] for k in ('home','away','competition')):raise ValueError('forecast identity conflict')
+        if existing["match_id"] == record["match_id"]:
+
+            if any(
+                existing[k] != record[k]
+                for k in ("home", "away", "competition")
+            ):
+                raise ValueError("forecast identity conflict")
+
+            if model_family(existing) != model_family(record):
+                continue
+
+            if existing["kickoff"] != record["kickoff"]:
+                raise ValueError("forecast kickoff conflict")
+
             return existing
     path=Path(folder)/'observations'/(identity(record)+'.json')
     payload=dict(forecast=record,sha256=checksum(record))
     if not write_once(path,payload):
         existing=read_observation(path)
-        if identity(existing)!=identity(record):raise ValueError('forecast identity conflict')
+        if (
+            identity(existing) != identity(record)
+            or existing["competition"] != record["competition"]
+        ):
+            raise ValueError("forecast identity conflict")
         return existing
     return record
 

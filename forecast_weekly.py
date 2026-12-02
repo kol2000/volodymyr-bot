@@ -26,11 +26,13 @@ def outcome(score):
     return 0 if score[0] > score[1] else 2 if score[0] < score[1] else 1
 
 
+from forecast_report_selection import select
+
+
 def summarize(folder, start, end):
     groups = {}
     seen = set()
-    for path in sorted((Path(folder) / 'observations').glob('*.json')):
-        record = read_observation(path)
+    for record in select(folder):
         if not start.timestamp() <= record['kickoff'] < end.timestamp():
             continue
         key = identity(record)
@@ -63,7 +65,7 @@ def render(groups, start, end):
     totals = {k: sum(g[k] for g in groups.values()) for k in ('total', 'settled', 'correct', 'exact')}
     lines = ['⚽ Бубус подводит итоги прогнозов',
              f'{start:%d.%m.%Y} — {end - timedelta(days=1):%d.%m.%Y}', '',
-             f"Прогнозов: {totals['total']}", f"Проверено результатов: {totals['settled']}"]
+             f"Уникальных матчей с прогнозами: {totals['total']}", f"Проверено результатов: {totals['settled']}"]
     n = totals['settled']
     if n:
         lines += [f"Угадал исход: {totals['correct']} из {n} ({totals['correct']/n:.0%})",
@@ -75,6 +77,10 @@ def render(groups, start, end):
         lines.append(f"{LABELS.get(kind, kind)}: исходы {g['correct']}/{g['settled']} · точный счёт {g['exact']}/{g['settled']} · прогнозов {g['total']}")
     lines += ['', 'Считаю матчи с началом на прошлой неделе по МСК. Только прогнозы до стартового свистка. Исход и счёт за 90 минут с добавленным временем.',
               'Это проверка экспериментальных прогнозов. Неподтверждённые результаты в точность не входят. Гарантий на следующую неделю нет.']
+    lines.append(
+        'Один прогноз на матч: при наличии новой '
+        'математической модели учитываю именно её.'
+    )
     return '\n'.join(lines)
 
 

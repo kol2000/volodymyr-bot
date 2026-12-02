@@ -12,7 +12,6 @@ Not authorized for production integration.
 """
 
 from datetime import date, datetime, timezone
-from types import FunctionType, SimpleNamespace
 from zoneinfo import ZoneInfo
 
 import football_forecast_research_v8_1 as research
@@ -22,7 +21,7 @@ import football_forecast_data_live_v1 as loader
 MOSCOW = ZoneInfo("Europe/Moscow")
 
 
-def build_context(as_of=None):
+def build_context(as_of=None, leagues=None):
     """Build V8 context using a validated CSV snapshot.
 
     The original research module is not modified.
@@ -44,34 +43,19 @@ def build_context(as_of=None):
     print("Requested as_of:", as_of)
 
     # Load validated European season data.
-    season = loader.load_current_matches()
+    from football_europe_adapter_v1 import select_leagues
+
+    leagues = select_leagues(leagues)
+    season = loader.load_current_matches(leagues=leagues)
 
     fixtures = season["matches"]
     counts = season["counts"]
 
-    # Create an isolated global namespace for the
-    # existing research build_context function.
-    #
-    # No assignments are made to research.AS_OF,
-    # research.adapter or other module globals.
-
-    environment = dict(research.build_context.__globals__)
-
-    environment["AS_OF"] = as_of
-
-    environment["adapter"] = SimpleNamespace(
-        load_all=lambda: (fixtures, counts)
+    context = research.build_context(
+        as_of=as_of,
+        season_data=(fixtures, counts),
+        leagues=leagues,
     )
-
-    isolated_build = FunctionType(
-        research.build_context.__code__,
-        environment,
-        name="isolated_build_context",
-        argdefs=research.build_context.__defaults__,
-        closure=research.build_context.__closure__,
-    )
-
-    context = isolated_build()
 
     # Validate the resulting date-based history.
 

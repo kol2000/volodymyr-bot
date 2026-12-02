@@ -10,7 +10,8 @@ import time
 import soccer365_football as soccer
 from live_football import MOSCOW, FootballError
 from football_predictions import Predictions
-from forecast_service import JOURNAL, build, competition_kind, register, read_observation, settle, identity, write_once
+from forecast_service import JOURNAL, build, competition_kind, register, read_observation, settle, identity, write_once, model_family
+from football_forecast_router import family_for_competition
 
 
 def configured_model():
@@ -29,8 +30,9 @@ def configured_model():
 
 def report(folder):
     folder=Path(folder);groups={}
-    for path in sorted((folder/'observations').glob('*.json')):
-        record=read_observation(path);g=groups.setdefault(record['kind'],dict(forecasts=0,settled=0,correct=0,exact=0,probability_samples=0,brier_sum=0,methods=Counter()))
+    from forecast_report_selection import select
+    for record in select(folder):
+        g=groups.setdefault(record['kind'],dict(forecasts=0,settled=0,correct=0,exact=0,probability_samples=0,brier_sum=0,methods=Counter()))
         g['forecasts']+=1;g['methods'][record['method']]+=1
         result=folder/'results'/(identity(record)+'.json')
         if not result.exists():continue
@@ -55,7 +57,14 @@ def fetch_result(record):
 
 def run(days=3,limit=20,write=False,with_model=False,folder=JOURNAL):
     stats=Counter();now=time.time();today=datetime.fromtimestamp(now,MOSCOW).date();service=Predictions(None);model=configured_model() if with_model else None
-    known_ids={read_observation(p)['match_id'] for p in (Path(folder)/'observations').glob('*.json')}
+    known_ids = set()
+
+    for path in (Path(folder)/'observations').glob('*.json'):
+        record = read_observation(path)
+        known_ids.add((
+            record["match_id"],
+            model_family(record),
+        ))
     # A failed fixture/source must not block the other leagues.
     for offset in range(days):
         day=today+timedelta(days=offset)
@@ -63,20 +72,69 @@ def run(days=3,limit=20,write=False,with_model=False,folder=JOURNAL):
         except FootballError as e:stats['calendar_error']+=1;print(day,type(e).__name__);continue
         for row in rows:
             if not competition_kind(row['competition']):continue
-            if row['id'] in known_ids:stats['existing']+=1;continue
+            family = family_for_competition(
+                row["competition"]
+            )
+
+            if (row["id"], family) in known_ids:
+                stats["existing"] += 1
+                continue
             try:
                 match=soccer.broadcast(soccer.fetch(row['url']),row)
                 if match.status!='scheduled' or match.kickoff<=time.time()+300:stats['started_or_too_close']+=1;continue
-                key=identity(dict(kind=competition_kind(match.competition),home=match.home,away=match.away,kickoff=match.kickoff))
+                family = family_for_competition(
+                    match.competition
+                )
+
+                if (match.id, family) in known_ids:
+                    stats["existing"] += 1
+                    continue
+
+                key = identity(dict(
+                    kind=competition_kind(match.competition),
+                    home=match.home,
+                    away=match.away,
+                    kickoff=match.kickoff,
+                    method={
+                        "V8": "v8_ensemble",
+                        "RPL-Ensemble50": "rpl_ensemble50",
+                        "UCL-Poisson12-or-Elo": "ucl_poisson_elo",
+                        "legacy": "legacy",
+                    }[family],
+                ))
                 if (Path(folder)/'observations'/(key+'.json')).exists():stats['existing']+=1;continue
                 if stats['calculated']>=limit:stats['deferred_limit']+=1;continue
                 value=build(service,match,model);stats['calculated']+=1
                 print(value['kind'],value['home'],'—',value['away'],value['method'],value['score'])
-                if write:register(value,folder);stats['registered']+=1
-            except (FootballError,OSError,ValueError) as e:stats['fixture_error']+=1;print(row['id'],type(e).__name__)
+                if model_family(value) != family:
+                    raise ValueError("Unexpected forecast model family")
+
+                if write:
+                    saved = register(value, folder)
+
+                    if model_family(saved) != family:
+                        raise ValueError("Registered model family mismatch")
+
+                    stats["registered"] += 1
+                    known_ids.add((saved["match_id"], family))
+            except (FootballError, OSError, ValueError) as e:
+                stats['fixture_error'] += 1
+                print(
+                    "FORECAST UNAVAILABLE:",
+                    row['id'],
+                    row.get('competition', ''),
+                    row.get('home', ''),
+                    "—",
+                    row.get('away', ''),
+                    type(e).__name__,
+                    str(e)[:300],
+                )
     for path in sorted((Path(folder)/'observations').glob('*.json')):
         record=read_observation(path)
         if (Path(folder)/'results'/(identity(record)+'.json')).exists():continue
+        if record['method'] == 'ucl_poisson_elo':
+            stats['ucl_dual_source_managed'] += 1
+            continue
         if now<record['kickoff']+7200:continue
         try:
             match=fetch_result(record)

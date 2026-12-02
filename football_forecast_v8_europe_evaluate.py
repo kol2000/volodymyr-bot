@@ -245,7 +245,19 @@ def extract_result(league, event):
     )
 
     require(
-        identity["state_status"] == "FINISHED",
+        (
+            (
+                league == "LaLiga"
+                and identity["state_status"] == "RESULT_CORROBORATED"
+                and event["result_grade"] == "CORROBORATED_BY_ADAPTER"
+                and identity.get("result_source")
+                    == "football_data_csv+laliga_provider"
+            )
+            or (
+                league != "LaLiga"
+                and identity["state_status"] == "FINISHED"
+            )
+        ),
         "Result is not final",
     )
 

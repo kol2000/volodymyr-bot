@@ -64,12 +64,18 @@ def source_snapshot(files):
             for p in files}
 
 
-def load_matches(history, source, mapping):
-    prev, skipped = read_fixtures(history, list(LEAGUES), list(SEASONS))
+def load_matches(history, source, mapping, leagues=None):
+    if leagues is None:
+        selected = tuple(LEAGUES)
+    else:
+        from football_europe_adapter_v1 import select_leagues
+        requested = select_leagues(leagues)
+        selected = tuple(x for x in LEAGUES if x in requested)
+    prev, skipped = read_fixtures(history, list(selected), list(SEASONS))
     aliases = json.loads(mapping.read_text(encoding='utf-8'))
     all_matches = list(prev)
     stats = defaultdict(int)
-    for league in LEAGUES:
+    for league in selected:
         league_map = aliases[league]['verified']
         no_history = set(aliases[league]['no_top_division_history'])
         rows = read_csv(source / f'{league}_2026-27.csv')

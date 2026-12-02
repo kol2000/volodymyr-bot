@@ -319,88 +319,97 @@ class Predictions:
             for match in selected[:12]:
                 item=dict(req,all_matches=False,filter=f'{match.home} {match.away}',match_id=match.id)
                 try:answer=self.answer(item,model=model) if model else self.answer(item)
-                except FootballError:answer=self.fallback(item,model,match)
+                except FootballError:
+                    answer = (
+                        'Не удалось получить подтверждённые '
+                        'данные для расчёта прогноза.'
+                    )
                 lines=[line for line in str(answer).split('\n') if line.strip()]
                 blocks.append(lines[0]+'\n\n'+'\n'.join(lines[1:4]) if lines[0].startswith('⚽') else f'<b>{escape(match.home)} — {escape(match.away)}</b>\n{escape(str(answer))}')
             return bubus_spelling(HTMLMessage('⚽ <b>Прогнози на '+day.strftime('%d.%m.%Y')+'</b>\n\n'+'\n\n'.join(blocks)+'\n\nРасчёт по результатам или оценка модели указани в каждом прогнозе. Гарантий нет.'))
         if len(selected)!=1:
             req['_context']=dict(day=req['day'],filter=req['filter'],match_id=None)
-            return 'нашёл несколько матчей уточни дату' if selected else self.fallback(req,model)
+            if selected:
+                return 'нашёл несколько матчей уточни дату'
+
+            if not query:
+                return 'назови обе команди и дату матча'
+
+            return (
+                'Не удалось однозначно подтвердить матч '
+                'в календаре. Математический прогноз '
+                'без подтверждённого матча не выдаю.'
+            )
         match=selected[0]
         req['_context']=dict(day=req['day'],filter=f'{match.home} {match.away}',match_id=match.id)
         heading=f'⚽ <b>Прогноз: {escape(match.home)} — {escape(match.away)}</b> · '+datetime.fromtimestamp(match.kickoff,MOSCOW).strftime('%d.%m %H:%M МСК')
         if match.status=='finished':
             return bubus_spelling(HTMLMessage(heading+'\nматч уже завершён. Прогноз задним числом не выдаю'))
         if match.status!='scheduled' or self.clock()>=match.kickoff:
+            from football_forecast_router import supported
+
+            if supported(match):
+                return bubus_spelling(HTMLMessage(
+                    heading + "\nМатч уже начался или не подтверждён "
+                    + "как предстоящий. Предматчевый прогноз недоступен."
+                ))
+
             return self.fallback(req,model,match)
 
 
-        # BUBUS_V8_EXPERIMENTAL_INTEGRATION_BEGIN
-        # Explicitly enabled experimental V8 responses.
-        # Shadow cache eligibility and verification flags
-        # must never be changed by the Telegram integration.
+        # STRICT SPECIALIZED FORECAST ROUTING
+        from football_forecast_router import (
+            supported, family_for_competition,
+        )
+        from forecast_service import build, render, register
 
-        if V8_MODE == "on":
+        if supported(match):
+
+            family = family_for_competition(
+                match.competition
+            )
+
             try:
-                from football_forecast_data_live_v1 import latest_snapshot
-                from football_forecast_v8_shadow import load_shadow
 
-                _, snapshot_path, _ = latest_snapshot()
+                forecast = build(self, match)
+                forecast = register(forecast)
 
-                forecast = load_shadow(
-                    match,
-                    snapshot_path.name,
+                event = {
+                    "V8": "BUBUS_V8_STRICT_USED",
+                    "RPL-Ensemble50": "BUBUS_RPL_STRICT_USED",
+                    "UCL-Poisson12-or-Elo": "BUBUS_UCL_STRICT_USED",
+                }[family]
+
+                v8log.info(
+                    "%s match=%s snapshot=%s",
+                    event,
+                    match.id,
+                    forecast["evidence"][0]["snapshot_id"],
                 )
 
-                if forecast.get("production_eligible") is not False:
-                    raise RuntimeError(
-                        "Unexpected V8 eligibility"
-                    )
+                return render(forecast)
 
-                message = forecast["message"]
-
-                if not isinstance(message, str) or not message.strip():
-                    raise RuntimeError("Empty V8 message")
+            except Exception as error:
 
                 v8log.warning(
-                    "BUBUS_V8_EXPERIMENTAL_USED match=%s "
-                    "batch=%s fingerprint=%s",
+                    "BUBUS_STRICT_UNAVAILABLE model=%s match=%s reason=%s: %s",
+                    family,
                     match.id,
-                    forecast.get("batch_id"),
-                    forecast.get("data_fingerprint"),
+                    type(error).__name__,
+                    str(error)[:300],
                 )
 
-                return bubus_spelling(
-                    HTMLMessage(
-                        escape(message)
-                        + "\n\n"
-                        + "🧪 Экспериментальная модель V8. "
-                        + "Точность и качество исходных данных "
-                        + "ещё проходят проверку."
-                    )
-                )
+                return bubus_spelling(HTMLMessage(
+                    heading
+                    + "\n\nПрогноз "
+                    + family
+                    + " временно недоступен. "
+                    + "Не удалось подтвердить данные "
+                    + "или зарегистрировать расчёт."
+                    + "\nСтарый алгоритм не используется."
+                ))
 
-            except Exception as exc:
-                v8log.warning(
-                    "BUBUS_V8_EXPERIMENTAL_FALLBACK "
-                    "match=%s reason=%s: %s",
-                    match.id,
-                    type(exc).__name__,
-                    exc,
-                )
-
-        # BUBUS_V8_EXPERIMENTAL_INTEGRATION_END
-
-        # BUBUS_V8_HOOK_BEGIN
-        # The V8 single-match interface is verified
-        # in isolated tests, but production activation
-        # is intentionally disabled.
-        #
-        # "shadow" and "on" are reserved values.
-        # They do not execute V8 at this stage.
-        #
-        # Legacy predictions remain authoritative.
-        # BUBUS_V8_HOOK_END
+        # END STRICT V8 ROUTING
         # Shared 90-minute engine for clubs, cups and national teams.
         from forecast_service import competition_kind, build, render, register
         if competition_kind(match.competition):

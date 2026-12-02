@@ -60,7 +60,13 @@ def validate_probability(value):
     )
 
 
-def build_batches():
+def build_batches(leagues=None):
+
+    selected = tuple(LEAGUES) if leagues is None else tuple(leagues)
+
+    require(bool(selected), "Empty league selection")
+    require(len(selected) == len(set(selected)), "Duplicate league")
+    require(all(x in LEAGUES for x in selected), "Unknown league")
 
     now = datetime.now(timezone.utc)
     today = now.astimezone(MOSCOW).date()
@@ -69,12 +75,12 @@ def build_batches():
     print("MODE: RESEARCH ONLY")
     print("AS OF:", today)
 
-    readiness = evaluate(as_of=today)
+    readiness = evaluate(as_of=today, leagues=selected)
 
     print()
     print("=== READINESS ===")
 
-    for league in LEAGUES:
+    for league in selected:
 
         item = readiness["leagues"][league]
 
@@ -97,7 +103,7 @@ def build_batches():
             f"{league}: unresolved data",
         )
 
-    season = load_current_matches()
+    season = load_current_matches(leagues=selected)
 
     context = research.build_context(
         as_of=today,
@@ -105,6 +111,7 @@ def build_batches():
             season["matches"],
             season["counts"],
         ),
+        leagues=selected,
     )
 
     require(
@@ -126,7 +133,7 @@ def build_batches():
 
     cache = {}
 
-    for league in LEAGUES:
+    for league in selected:
 
         upcoming = [
             (day, row)
@@ -390,49 +397,77 @@ def save_immutable(path, data):
             os.unlink(temporary)
 
 
-def main():
+def run_independent(write=False):
 
-    batches = build_batches()
+    completed = {}
+    failures = {}
 
-    print()
-    print("=== SAVING RESEARCH BATCHES ===")
+    for league in LEAGUES:
 
-    for league, batch in batches.items():
+        print("\n=== INDEPENDENT LEAGUE:", league, "===")
 
-        output = (
-            ROOT /
-            "state" /
-            LEAGUES[league]
-        )
+        try:
+            batch = build_batches(leagues=(league,))[league]
 
-        stamp = datetime.fromisoformat(
-            batch["created_utc"]
-        ).strftime("%Y%m%dT%H%M%S%fZ")
+            require(
+                batch["production_eligible"] is False,
+                "Publication authorization detected",
+            )
 
-        target = output / (
-            f"batch_{stamp}.json"
-        )
+            if write:
+                output = ROOT / "state" / LEAGUES[league]
 
-        require(
-            batch["production_eligible"] is False,
-            "Publication authorization detected",
-        )
+                stamp = datetime.fromisoformat(
+                    batch["created_utc"]
+                ).strftime("%Y%m%dT%H%M%S%fZ")
 
-        save_immutable(target, batch)
+                target = output / f"batch_{stamp}.json"
 
-        print(
-            league,
-            "saved:",
-            target,
-        )
+                save_immutable(target, batch)
 
-    print()
-    print("=== FINAL STATUS ===")
-    print("Research batches: 3")
+                print(league, "saved:", target)
+
+            completed[league] = batch
+
+        except Exception as error:
+
+            failures[league] = (
+                type(error).__name__ + ": " + str(error)[:500]
+            )
+
+            print("LEAGUE BLOCKED:", league, failures[league])
+
+    print("\n=== FINAL STATUS ===")
+    print("Successful leagues:", len(completed))
+    print("Blocked leagues:", len(failures))
+
+    for league, reason in failures.items():
+        print(league, reason)
+
     print("Production publication: DISABLED")
-    print("Bundesliga cache: UNCHANGED")
-    print("EPL cache: UNCHANGED")
     print("Telegram messages: NONE")
+
+    return completed, failures
+
+
+def main():
+    import argparse
+
+    parser = argparse.ArgumentParser()
+
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+    )
+
+    args = parser.parse_args()
+
+    completed, failures = run_independent(
+        write=not args.dry_run
+    )
+
+    if failures:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":
