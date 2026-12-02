@@ -31,6 +31,8 @@ class Publisher:
         boundary='bubus-youtube-'+secrets.token_hex(16)
         fields=dict(chat_id=str(self.chat),caption=caption,supports_streaming='true',
                     duration=str(round(info['duration'])),width=str(info['width']),height=str(info['height']))
+        if info.get('caption_entities'):
+            fields['caption_entities']=json.dumps(info['caption_entities'])
         if reply_to:
             fields['reply_parameters']=json.dumps(dict(message_id=reply_to,allow_sending_without_reply=False))
         prefix=b''.join((f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n').encode() for k,v in fields.items())

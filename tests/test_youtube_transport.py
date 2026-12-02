@@ -25,12 +25,14 @@ class TransportTests(unittest.TestCase):
         return self.publisher.video(self.path,'Голы ⚽',self.info,reply_to=3)
 
     def test_streamed_body_length_and_reply(self):
+        self.info['caption_entities']=[dict(type='bold',offset=0,length=4)]
         self.assertEqual(self.send()['message_id'],7)
         body=b''.join(c.args[0] for c in self.connection.send.call_args_list)
         headers={c.args[0]:c.args[1] for c in self.connection.putheader.call_args_list}
         self.assertEqual(int(headers['Content-Length']),len(body))
         self.assertIn(self.data,body)
         self.assertIn(b'"message_id": 3',body)
+        self.assertIn(b'"type": "bold"',body)
         self.connection.close.assert_called_once()
 
     def test_rate_limit_retains_retry_after(self):

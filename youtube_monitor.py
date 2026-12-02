@@ -45,7 +45,10 @@ def chunks(value, limit):
 
 
 def caption_parts(title, description, video_id):
-    value=clean(title)+'\n\n'+clean(description)+'\n\nИсточник: https://www.youtube.com/watch?v='+video_id
+    # Descriptions contain promotion/social links: keep only chapter lines.
+    timing=re.compile(r'^\s*(?:\d{1,2}:)?\d{1,3}:[0-5]\d(?=\s|$)')
+    lines=[line.strip() for line in description.splitlines() if timing.match(line)]
+    value='\n\n'.join(filter(None,(clean(title),'\n'.join(lines),'https://www.youtube.com/watch?v='+video_id)))
     first=chunks(value,1024)[0]
     return first,chunks(value[len(first):],4096)
 
@@ -168,8 +171,9 @@ class Monitor:
                 first,continuation=caption_parts(prepared['title'],prepared.get('description',''),vid)
                 packets=[]
                 for i,part in enumerate(prepared['parts']):
-                    caption=first if i==0 else clean(prepared['title'])+f'\nЧасть {i+1}/{len(prepared["parts"])}\nhttps://www.youtube.com/watch?v={vid}'
-                    packets.append(('video',dict(part,caption=caption)))
+                    caption=first if i==0 else f'Часть {i+1}/{len(prepared["parts"])}\nhttps://www.youtube.com/watch?v={vid}'
+                    entities=[dict(type='bold',offset=0,length=units(clean(prepared['title'])))] if i==0 and clean(prepared['title']) else []
+                    packets.append(('video',dict(part,caption=caption,caption_entities=entities)))
                 packets.extend(('text',dict(text=t)) for t in continuation)
                 if not packets:raise ValueError('empty_preparation')
                 with self.db() as db:

@@ -64,7 +64,7 @@ class YouTubeTests(unittest.TestCase):
         self.assertFalse(other.work(self.pub,self.prepared,self.metadata));self.assertEqual(len(self.sent),1)
 
     def test_long_description_preserved_in_replies(self):
-        self.add();description=('⚽ Текст & <не HTML>\n'*400)
+        self.add();description=('00:05 ⚽ Гол & <не HTML>\n'*400)
         self.m.work(self.pub,lambda v,r:self.prepared(v,r,description),self.metadata)
         self.assertGreater(len(self.sent),2)
         self.assertLessEqual(units(self.sent[0][1]),1024)
@@ -72,6 +72,22 @@ class YouTubeTests(unittest.TestCase):
         self.assertTrue(all(p[2]==1 for p in self.sent[1:]))
         merged=''.join(p[1] for p in self.sent)
         self.assertIn(description.strip(),merged);self.assertNotIn('Альфа-Банк',merged)
+
+    def test_only_chapters_and_youtube_link(self):
+        description='Смотри топ-5!\n00:05 Гол первый\n01:02:30 Гол второй\nСледи за РПЛ:\nСайт: https://premierliga.ru\nTelegram: https://t.me/premierliga'
+        first,rest=ym.caption_parts('Название',description,NEW)
+        self.assertEqual(rest,[])
+        self.assertEqual(first,'Название\n\n00:05 Гол первый\n01:02:30 Гол второй\n\nhttps://www.youtube.com/watch?v='+NEW)
+
+    def test_no_chapters_means_only_source_link(self):
+        self.assertEqual(ym.caption_parts('Название','Подпишись! https://example.com',NEW),
+                         ('Название\n\nhttps://www.youtube.com/watch?v='+NEW,[]))
+
+    def test_title_bold_entity_saved_with_delivery(self):
+        self.add();self.m.work(self.pub,self.prepared,self.metadata)
+        with self.m.db() as db:
+            payload=json.loads(db.execute('SELECT payload FROM deliveries WHERE video_id=? AND seq=0',(NEW,)).fetchone()[0])
+        self.assertEqual(payload['caption_entities'],[dict(type='bold',offset=0,length=4)])
 
     def test_segments_stay_in_order(self):
         self.add();self.m.work(self.pub,lambda v,r:self.prepared(v,r,parts=3),self.metadata)
