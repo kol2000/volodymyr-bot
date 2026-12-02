@@ -224,6 +224,8 @@ def surzhyk_text(text):
         changed = spellings.get(word, word)
         if changed.endswith(('ешь', 'ишь')):
             changed = changed[:-1]
+        if changed.endswith('лся'):
+            changed = changed[:-2] + 'са'
         if changed == word:
             return original
         if original.isupper():

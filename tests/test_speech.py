@@ -14,6 +14,17 @@ from test_bot import FakeTelegram
 
 
 class SpeechTests(unittest.TestCase):
+    def test_past_reflexive_spelling_and_user_example(self):
+        from common import bubus_spelling
+        self.assertEqual(bubus_spelling(parody_text('Ты не выходил а переселился')),
+                         'Ти не виходил а переселилса')
+        self.assertEqual(parody_text('Переселился вернулся испортился ПЕРЕСЕЛИЛСЯ'),
+                         'Переселилса вернулса испортилса ПЕРЕСЕЛИЛСА')
+        text='цитата «переселился» и `вернулся` https://example.org/переселился'
+        self.assertEqual(parody_text(text),text)
+        self.assertEqual(parody_text(parody_text('вернулся')),parody_text('вернулся'))
+        self.assertEqual(answer_key('переселился'),answer_key('переселилса'))
+
     def test_y_is_always_i_in_authored_prose_and_utility_markup(self):
         from common import surzhyk_text,bubus_spelling,HTMLMessage
         self.assertEqual(bubus_spelling('выбирать ВЫБОР быстрый'),'вибирать ВИБОР бистрий')
