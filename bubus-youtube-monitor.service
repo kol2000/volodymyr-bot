@@ -1,0 +1,28 @@
+[Unit]
+Description=Bubus public RPL YouTube video monitor
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=900
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=botadmin
+WorkingDirectory=/home/botadmin/volodymyr_bot
+ExecStart=/usr/bin/python3 -B youtube_monitor.py --serve
+Restart=on-failure
+RestartSec=30
+TimeoutStopSec=30
+UMask=0077
+Nice=10
+CPUQuota=200%
+MemoryMax=1G
+TasksMax=128
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/home/botadmin/volodymyr_bot/state
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

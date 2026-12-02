@@ -169,6 +169,19 @@ def sources_and_coverage():
     return out
 
 
+def youtube_health():
+    path=STATE/'youtube_monitor/monitor.sqlite3'
+    if not path.exists():return result('ok','Монитор YouTube ещё не настроен')
+    with sqlite3.connect(path.resolve().as_uri()+'?mode=ro',uri=True,timeout=5) as db:
+        values={k:json.loads(v) for k,v in db.execute('SELECT key,value FROM meta')}
+        counts=dict(db.execute('SELECT status,count(*) FROM videos GROUP BY status'))
+    if not values.get('started'):return result('ok','Монитор YouTube ещё не активирован')
+    age=time.time()-values.get('last_poll',0)
+    bad=counts.get('failed',0)+counts.get('uncertain',0)
+    good=unit('bubus-youtube-monitor.service')=='active' and age<600 and not bad and not values.get('source_error') and not values.get('worker_error')
+    return result('ok' if good else 'warn',f'YouTube РПЛ: проверка {int(age/60)} мин назад; опубликовано {counts.get("published",0)}; ошибок/неподтверждённых отправок {bad}')
+
+
 def forecasts():
     missing=[n for n in TIMERS if unit(n)!='active']
     last=command('systemctl','show','bubus-forecast-cycle.service','-p','ExecMainExitTimestamp','--value')
@@ -194,8 +207,19 @@ def backup():
                 source.backup(dest)
                 if dest.execute('PRAGMA quick_check').fetchall()!=[('ok',)]:raise ValueError('backup integrity')
         archive=folder/'backup.tar.gz'
+        youtube_source=STATE/'youtube_monitor/monitor.sqlite3'
+        youtube_copy=folder/'youtube.sqlite3'
+        if youtube_source.exists():
+            source=sqlite3.connect(youtube_source.resolve().as_uri()+'?mode=ro',uri=True)
+            dest=sqlite3.connect(youtube_copy)
+            try:
+                source.backup(dest)
+                if dest.execute('PRAGMA quick_check').fetchall()!=[('ok',)]:raise ValueError('youtube backup integrity')
+            finally:
+                source.close();dest.close()
         with tarfile.open(archive,'w:gz') as tar:
             tar.add(copy,arcname='state/bot.sqlite3')
+            if youtube_copy.exists():tar.add(youtube_copy,arcname='state/youtube_monitor/monitor.sqlite3')
             for rel in ('state/config.json','data/examples.jsonl','state/football_forecasts'):
                 path=ROOT/rel
                 if path.exists():tar.add(path,arcname=rel,filter=lambda info:None if info.issym() or info.islnk() else info)
@@ -239,6 +263,7 @@ def run(write=False,deep=False):
     check('Бот',lambda:result('ok' if unit('volodymyr-bot')=='active' else 'error','Служба '+unit('volodymyr-bot')))
     check('Сервер',server);check('Telegram API',lambda:telegram_health(client));check('Telegram Desktop',desktop)
     check('Видео голов',video_jobs);check('Таймеры прогнозов',forecasts)
+    check('YouTube РПЛ',youtube_health)
     checks.update(sources_and_coverage())
     old=read(HEALTH/'deep.json');age=time.time()-old.get('checked',0)
     due=deep or age>3600 or (age>240 and any(v['status']!='ok' for v in old.get('checks',{}).values()))

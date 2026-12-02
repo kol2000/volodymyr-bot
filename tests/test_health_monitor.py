@@ -1,4 +1,4 @@
-import json,sqlite3,tempfile,unittest
+import json,sqlite3,tempfile,unittest,tarfile
 from pathlib import Path
 from unittest.mock import patch
 import health_monitor as h
@@ -33,10 +33,18 @@ class HealthTests(unittest.TestCase):
             with sqlite3.connect(state/'bot.sqlite3') as db:
                 db.execute('CREATE TABLE sample(value TEXT)');db.execute("INSERT INTO sample VALUES ('test')")
             (state/'config.json').write_text('{}')
+            youtube=state/'youtube_monitor';youtube.mkdir()
+            with sqlite3.connect(youtube/'monitor.sqlite3') as db:
+                db.execute('CREATE TABLE videos(id TEXT,status TEXT)')
+                db.execute("INSERT INTO videos VALUES ('test','published')")
+            (youtube/'large-media.mp4').write_bytes(b'not for backup')
             with patch.object(h,'ROOT',root),patch.object(h,'STATE',state),patch.object(h,'BACKUPS',state/'backups'):
                 h.backup();self.assertEqual(h.backup_health()['status'],'ok')
                 first=list(h.BACKUPS.glob('*.tar.gz'));h.backup()
                 self.assertEqual(first,list(h.BACKUPS.glob('*.tar.gz')))
+                with tarfile.open(first[0]) as archive:
+                    self.assertIn('state/youtube_monitor/monitor.sqlite3',archive.getnames())
+                    self.assertFalse(any('large-media' in name for name in archive.getnames()))
                 with first[0].open('ab') as file:file.write(b'bad')
                 self.assertEqual(h.backup_health()['status'],'error')
 
