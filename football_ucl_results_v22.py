@@ -187,6 +187,18 @@ def official_scores(raw, expected):
     return found
 
 
+def verification_dates(fixtures, published, now):
+    """Only request independent results that can pass the existing time gate.
+
+    No ESPN call for a future game or a fixture without a UEFA score. The
+    evaluator still sees every fixture and resets ineligible continuity.
+    """
+    return {kickoff.date().isoformat()
+            for _, rnd, kickoff, _, _, dh, da, done in fixtures
+            if not done and now >= kickoff + timedelta(hours=12)
+            and (rnd,kickoff.date().isoformat(),dh,da) in published}
+
+
 def get_espn(dates, offline=None):
     if offline:
         doc = json.loads(offline.read_text(encoding='utf-8'))
@@ -345,7 +357,7 @@ def run(args):
     keys = {(rnd, kickoff.date().isoformat(), dh, da)
             for _, rnd, kickoff, _, _, dh, da, _ in fixtures}
     published = {k: v for k, v in all_scored.items() if k in keys}
-    dates = {kickoff.date().isoformat() for _, _, kickoff, _, _, _, _, done in fixtures if not done}
+    dates = verification_dates(fixtures, published, now)
     docs, hashes = get_espn(dates, args.offline_espn) if dates else ([], [])
     espn = {}
     for doc in docs:

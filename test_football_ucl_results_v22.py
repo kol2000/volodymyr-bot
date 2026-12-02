@@ -26,6 +26,20 @@ def espn(score=(2,1), kickoff=None, pair=('Viking','Feyenoord')):
 
 
 class V22Tests(unittest.TestCase):
+    def test_espn_requested_only_for_due_unsettled_uefa_scores(self):
+        rows=[fixture(),fixture(fid=20,done=True),fixture(fid=21,kickoff=NOW-timedelta(hours=11)),
+              fixture(fid=22,kickoff=NOW+timedelta(days=2))]
+        published={(r[1],r[2].date().isoformat(),r[5],r[6]):(2,1) for r in rows}
+        self.assertEqual(v22.verification_dates(rows,published,NOW),{'2026-12-08'})
+        self.assertEqual(v22.verification_dates(rows,{},NOW),set())
+        self.assertEqual(v22.verification_dates([fixture(done=True)],published,NOW),set())
+
+    def test_twelve_hour_boundary_and_zero_zero_are_eligible(self):
+        row=fixture(kickoff=NOW-timedelta(hours=12))
+        published={(row[1],row[2].date().isoformat(),row[5],row[6]):(0,0)}
+        self.assertEqual(v22.verification_dates([row],published,NOW),{row[2].date().isoformat()})
+        self.assertEqual(v22.verification_dates([row],published,NOW-timedelta(seconds=1)),set())
+
     def test_round6_result_accepted_exact_only(self):
         data=page(['Matchday 6','Tuesday 8 December 2026','Viking 2-1 Feyenoord',
                    'Matchday 7', 'Tuesday 19 January 2027'])
