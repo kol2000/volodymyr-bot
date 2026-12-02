@@ -15,6 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 from panel_settings import SettingsDB
+from panel_overview import Overview
 
 ROOT=Path(__file__).resolve().parent
 
@@ -36,6 +37,7 @@ class PanelServer(ThreadingHTTPServer):
     daemon_threads=True
     def __init__(self,address,db,credentials):
         self.db=SettingsDB(db);self.credentials=credentials
+        self.overview=Overview(db)
         self.sessions={};self.attempts={};self.guard=threading.Lock()
         super().__init__(address,Handler)
 
@@ -79,7 +81,8 @@ class Handler(BaseHTTPRequestHandler):
         if not self.access():return
         path=urlsplit(self.path).path
         assets={'/favicon.svg':('favicon.svg','image/svg+xml'),'/':('index.html','text/html; charset=utf-8'),'/panel.css':('panel.css','text/css; charset=utf-8'),
-                '/panel.js':('panel.js','text/javascript; charset=utf-8')}
+                '/panel.js':('panel.js','text/javascript; charset=utf-8'),
+                '/dashboard.js':('dashboard.js','text/javascript; charset=utf-8')}
         if path in assets:
             name,mime=assets[path];return self.send(200,(ROOT/'web_panel'/name).read_bytes(),mime)
         _,session=self.session()
@@ -87,6 +90,9 @@ class Handler(BaseHTTPRequestHandler):
         if path=='/api/settings':
             try:return self.send(200,dict(**self.server.db.read(),csrf=session['csrf']))
             except Exception:return self.send(503,dict(error='База Бубуса недоступна'))
+        if path=='/api/overview':
+            try:return self.send(200,self.server.overview.read())
+            except Exception:return self.send(503,dict(error='Сводка временно недоступна'))
         self.send(404,dict(error='Не найдено'))
 
     def do_POST(self):

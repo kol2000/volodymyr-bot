@@ -28,6 +28,9 @@
 - football_club_names*.{py,json}, national_team_names*.{py,json} — общий словарь одиночных голов и альбомов; football_name_audit.py — журнал unknown_football_name.
 - football_predictions.py, prediction_buttons.py — пользовательские прогнозы. football_forecast_*, football_europe_*, football_ucl_*, football_rpl_* — отдельные исследовательские/календарные цепочки. Номер версии не означает, что предыдущий файл не используется: проверь импорты и systemd.
 - admin_panel.py/web_panel/ — веб-панель; currency_settings.py — настройки валют.
+- panel_overview.py, web_panel/dashboard.js — Control Center: read-only сводка
+  служб/прогнозов/видео/памяти/диагностики. CONTROL_CENTER.md содержит контракт API.
+  Не выдавать сохранённый снимок за живую проверку и не добавлять произвольный shell API.
 
 ## Ограничения и сохранность данных
 - Не менять логику при задаче только на документацию. Не публиковать в Telegram без соответствующего задания; проверки по умолчанию без отправки.

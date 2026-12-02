@@ -83,6 +83,13 @@ class PanelTests(unittest.TestCase):
 
 
 class HTTPTests(PanelTests):
+    def test_authenticated_overview_has_no_write_endpoint(self):
+        self.login()
+        self.server.overview=SimpleNamespace(read=lambda:dict(checked=1,errors=[]))
+        code,_,data=self.call('/api/overview')
+        self.assertEqual(code,200);self.assertEqual(data['checked'],1)
+        self.assertEqual(self.call('/api/overview',{'restart':'volodymyr-bot'})[0],404)
+
     def test_currency_settings_round_trip_through_authenticated_api(self):
         import copy
         data=self.login()
@@ -125,6 +132,7 @@ class HTTPTests(PanelTests):
 
     def test_auth_origin_csrf_and_logout(self):
         self.assertEqual(self.call('/api/settings')[0],401)
+        self.assertEqual(self.call('/api/overview')[0],401)
         self.assertEqual(self.call('/api/login',{'password':'wrong'})[0],401)
         data=self.login()
         body={'settings':{'automatic':True},'revision':data['revision']}
@@ -142,7 +150,7 @@ class HTTPTests(PanelTests):
         self.assertFalse(local_ip('8.8.8.8'));self.assertTrue(local_ip('192.168.1.5'))
 
     def test_static_assets_and_no_private_files(self):
-        for path in ['/','/panel.js','/panel.css']:
+        for path in ['/','/panel.js','/panel.css','/dashboard.js']:
             code,headers,content=self.call(path)
             self.assertEqual(code,200);self.assertTrue(content)
             self.assertEqual(headers['X-Frame-Options'],'DENY')
