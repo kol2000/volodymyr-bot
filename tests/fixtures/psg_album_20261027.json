@@ -1,0 +1,26 @@
+{
+  "html": "<div class=\"tgme_widget_message text_not_supported_wrap js-widget_message\" data-post=\"idmanvideo/7337\">\n  <div class=\"tgme_widget_message_user\"><a ><i class=\"tgme_widget_message_user_photo bgcolor1\"><img src=\"https://cdn1.telesco.pe/file/fixture.mp4\"></img></i></a></div>\n  <div class=\"tgme_widget_message_bubble\">\n    \n        <i class=\"tgme_widget_message_bubble_tail\">\n      <svg class=\"bubble_icon\">\n        <g >\n          <path class=\"background\"></path>\n          <path class=\"border_1x\"></path>\n          <path class=\"border_2x\"></path>\n          <path class=\"border_3x\"></path>\n        </g>\n      </svg>\n    </i>\n    <div class=\"tgme_widget_message_author accent_color\"><a class=\"tgme_widget_message_owner_name\"><span >Idman video</span></a></div>\n\n\n<div class=\"tgme_widget_message_grouped_wrap js-message_grouped_wrap\">\n  <div class=\"tgme_widget_message_grouped js-message_grouped\">\n    <div class=\"tgme_widget_message_grouped_layer js-message_grouped_layer\">\n      <a class=\"tgme_widget_message_video_player grouped_media_wrap blured js-message_video_player\" href=\"https://t.me/idmanvideo/7337?single\">\n  <i class=\"tgme_widget_message_video_thumb\"></i>\n  <div class=\"tgme_widget_message_video_wrap grouped_media js-message_video_wrap\">\n    <video src=\"https://cdn1.telesco.pe/file/fixture.mp4\" class=\"tgme_widget_message_video js-message_video\"></video>\n  </div>\n  <div class=\"message_video_play js-message_video_play\"></div>\n<time class=\"message_video_duration js-message_video_duration\">0:12</time>\n  <div class=\"message_media_not_supported_wrap\">\n    <div class=\"message_media_not_supported\">\n      <div class=\"message_media_not_supported_label\">This media is not supported in your browser</div>\n      <span class=\"message_media_view_in_telegram\">VIEW IN TELEGRAM</span>\n    </div>\n  </div>\n</a><a class=\"tgme_widget_message_video_player grouped_media_wrap blured js-message_video_player\" href=\"https://t.me/idmanvideo/7338?single\">\n  <i class=\"tgme_widget_message_video_thumb\"></i>\n  <div class=\"tgme_widget_message_video_wrap grouped_media js-message_video_wrap\">\n    <video src=\"https://cdn1.telesco.pe/file/fixture.mp4\" class=\"tgme_widget_message_video js-message_video\"></video>\n  </div>\n  <div class=\"message_video_play js-message_video_play\"></div>\n<time class=\"message_video_duration js-message_video_duration\">0:08</time>\n  <div class=\"message_media_not_supported_wrap\">\n    <div class=\"message_media_not_supported\">\n      <div class=\"message_media_not_supported_label\">This media is not supported in your browser</div>\n      <span class=\"message_media_view_in_telegram\">VIEW IN TELEGRAM</span>\n    </div>\n  </div>\n</a>\n    </div>\n  </div>\n</div><div class=\"tgme_widget_message_text js-message_text\"><div class=\"tgme_widget_message_text js-message_text\">Fransa liqa 1<br ></br><br ></br>PSJ 2 : 0 &quot;Lion&quot;<br ></br><br ></br><a >@idmanvideo</a></div></div>\n<div class=\"tgme_widget_message_footer compact js-message_footer\">\n  \n  <div class=\"tgme_widget_message_info short js-message_info\">\n    <span class=\"tgme_widget_message_views\">17</span><span class=\"copyonly\"> views</span><span class=\"tgme_widget_message_meta\"><a class=\"tgme_widget_message_date\" href=\"https://t.me/idmanvideo/7337\"><time datetime=\"2026-10-26T21:18:12+00:00\" class=\"time\">21:18</time></a></span>\n  </div>\n</div>\n  </div>\n  \n</div>",
+  "selected": [
+    {
+      "id": "fnk:2026:25794",
+      "competition": "Чемпионат Франции, 8-й тур",
+      "home": "ПСЖ",
+      "away": "Лион",
+      "kickoff": 1793043000.0,
+      "status": "finished",
+      "label": "Матч завершён",
+      "home_score": 2,
+      "away_score": 0,
+      "url": "https://football.kulichki.net/trans/2026/25794-PSZh-Lion-online-translyaciyu-matcha-smotret.htm",
+      "source": "Футбол на Куличках",
+      "checked": 1793051656.4474237
+    }
+  ],
+  "posts": [
+    [
+      1199457,
+      1793049766.0,
+      "🏁 Матч завершён\nЧемпионат Франции, 8-й тур\nПСЖ — Лион · 2:0\nМатч завершён\n\nФутбол на Куличках · проверено 00:22:45 МСК"
+    ]
+  ]
+}

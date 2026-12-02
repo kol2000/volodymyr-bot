@@ -44,7 +44,7 @@ class ConversationTests(unittest.TestCase):
 
     def test_bare_why_without_own_session_does_not_guess_from_crowd(self):
         self.store.add_message(dict(chat={'id':-100123},message_id=10,date=time.time(),text='У меня роутер сломался.',**{'from':{'id':8}}))
-        self.bot.handle(self.update('почему?',11,user=7))
+        self.bot.handle(self.update('Бубус, почему?',11,user=7))
         job=self.bot.jobs.get_nowait()
         with patch('bot.http_json') as model:
             answer=self.bot.generate(job)
@@ -93,7 +93,7 @@ class ConversationTests(unittest.TestCase):
         return {'message': {'content': text}}
 
     def test_banter_question_still_activates_but_factual_question_is_explanation(self):
-        self.bot.handle(self.update('где мой цаца свиноголовин?'))
+        self.bot.handle(self.update('Бубус, где мой цаца свиноголовин?'))
         job = self.bot.jobs.get_nowait()
         self.assertFalse(self.bot.is_thoughtful(job))
         with patch('bot.http_json', return_value=self.model('ти его опять сам потерял')) as call:
@@ -114,7 +114,7 @@ class ConversationTests(unittest.TestCase):
         self.assertEqual(job['_revision'], 1)
 
     def test_active_generation_is_revised_and_old_answer_is_never_sent(self):
-        self.bot.handle(self.update('Почему сервер медленный?'))
+        self.bot.handle(self.update('Бубус, почему сервер медленный?'))
         root = self.bot.jobs.get_nowait()
         entered, resume = threading.Event(), threading.Event()
         seen = []
@@ -140,11 +140,11 @@ class ConversationTests(unittest.TestCase):
         self.assertFalse(self.bot.has_pending(-100123, 7))
         chain = Store(self.store.path).dialogue(-100123, 10001)
         self.assertEqual([row['text'] for row in chain if row['human']],
-                         ['Почему сервер медленный?', 'нет я про резервные копии'])
+                         ['Бубус, почему сервер медленный?', 'нет я про резервные копии'])
 
     def test_unquoted_followups_remain_linked_after_another_answer_and_restart(self):
         for number, (question, answer) in enumerate([
-                ('Почему WiFi медленный?', 'помехи снижают скорость.'),
+                ('Бубус, почему WiFi медленный?', 'помехи снижают скорость.'),
                 ('а если по кабелю тоже медленно?', 'проверь линию провайдера.')], 1):
             self.store.set('request:-100123', 0)
             self.bot.handle(self.update(question, number))
@@ -157,10 +157,10 @@ class ConversationTests(unittest.TestCase):
         job = self.bot.jobs.get_nowait()
         chain = self.bot.store.dialogue(-100123, job['dialogue_id'])
         self.assertEqual([row['text'] for row in chain if row['human']],
-                         ['Почему WiFi медленный?', 'а если по кабелю тоже медленно?'])
+                         ['Бубус, почему WiFi медленный?', 'а если по кабелю тоже медленно?'])
 
     def test_other_person_or_unrelated_reply_cannot_revise_request(self):
-        self.bot.handle(self.update('Почему сервер медленный?'))
+        self.bot.handle(self.update('Бубус, почему сервер медленный?'))
         root = self.bot.jobs.queue[0]
         self.bot.handle(self.update('нет я про резервные копии', 2, user=8))
         self.assertEqual(root['_revision'], 0)
@@ -191,7 +191,7 @@ class ConversationTests(unittest.TestCase):
             if control == 'concise':
                 self.assertEqual(payload['options']['num_predict'], 160)
         self.store.set('request:-100123', 0)
-        self.bot.handle(self.update('Почему небо синее?', 10))
+        self.bot.handle(self.update('Бубус, почему небо синее?', 10))
         self.assertIsNone(self.bot.jobs.get_nowait()['response_control'])
 
     def test_control_without_context_asks_for_target_and_does_not_guess(self):
@@ -213,7 +213,7 @@ class ConversationTests(unittest.TestCase):
         self.assertEqual(data['dialogue'], [])
 
     def test_auto_lookup_uses_sources_and_failure_does_not_ask_offline_model(self):
-        self.bot.handle(self.update('Кто сейчас президент Франции?'))
+        self.bot.handle(self.update('Бубус, кто сейчас президент Франции?'))
         job = self.bot.jobs.get_nowait()
         with patch.object(self.bot.fact_checker, 'answer', return_value=HTMLMessage('<b>По источникам</b>')) as web, \
                 patch.object(self.bot, 'generate') as offline:
@@ -223,7 +223,7 @@ class ConversationTests(unittest.TestCase):
         offline.assert_not_called()
         self.assertEqual(self.store.answer_mode(-100123, 10001), 'factcheck')
         self.store.set('request:-100123', 0)
-        self.bot.handle(self.update('Кто сейчас премьер-министр Великобритании?', 2))
+        self.bot.handle(self.update('Бубус, кто сейчас премьер-министр Великобритании?', 2))
         with patch.object(self.bot.fact_checker, 'answer', side_effect=FactError('no_readable_sources')), \
                 patch.object(self.bot, 'generate') as offline, patch.object(self.bot, 'reserve_utility_send', return_value=2):
             self.bot.process_job(self.bot.jobs.get_nowait())
@@ -237,7 +237,7 @@ class ConversationTests(unittest.TestCase):
             self.assertIsNone(verification_query(query), query)
         self.store.participant_action(dict(kind='participant_set', value='@Sidik08 | Сижик | живёт в Казахстане'),
                                       -100123, 42, 50, owner=True)
-        self.bot.handle(self.update('Где сейчас Сижик?'))
+        self.bot.handle(self.update('Бубус, где сейчас Сижик?'))
         with patch.object(self.bot.fact_checker, 'answer') as web, \
                 patch.object(self.bot, 'generate', return_value='по записи владельца он живёт в Казахстане.'):
             self.bot.process_job(self.bot.jobs.get_nowait())
@@ -270,6 +270,45 @@ class ConversationTests(unittest.TestCase):
             self.assertIsNone(identifier)
         self.assertEqual(self.store.salary(-100123)['balance'], 0)
 
+    def test_correction_matching_ignores_only_leading_bot_address(self):
+        response = self.bot_message()
+        identifier, text = self.store.propose_correction(
+            -100123, 1, 100, response['text'], 7, 'Автор',
+            'помехи WiFi проверь сравнением по кабелю')
+        self.store.link_correction(
+            -100123, dict(message_id=500, text=text), identifier)
+        self.store.confirm_correction(-100123, 500, text, 7)
+
+        for question in (
+            'Почему WiFi тормозит?',
+            'Бубус, почему WiFi тормозит?',
+            'Бубус почему WiFi тормозит?',
+            'Володька, почему WiFi тормозит?',
+            'БУБУСЬКА: почему WiFi тормозит?',
+        ):
+            with self.subTest(question=question):
+                rows = self.store.correction_examples(
+                    -100123, question, 'question', user_id=7)
+                self.assertEqual(len(rows), 1)
+                self.assertEqual(rows[0]['author'], 'Автор')
+                self.assertTrue(rows[0]['participant_claim'])
+
+        for question in (
+            'Почему небо синее?',
+            'Бубус, почему WiFi не тормозит?',
+            'Почему Бубус WiFi тормозит?',
+            'Почему тормозит WiFi?',
+        ):
+            with self.subTest(question=question):
+                self.assertFalse(self.store.correction_examples(
+                    -100123, question, 'question', user_id=7))
+
+        self.assertFalse(self.store.correction_examples(
+            -200, 'Бубус, почему WiFi тормозит?', 'question'))
+
+        self.assertFalse(self.store.correction_examples(
+            -100123, 'Бубус, почему WiFi тормозит?', 'parody'))
+
     def test_confirmed_correction_is_used_only_for_matching_question(self):
         response = self.bot_message()
         identifier, text = self.store.propose_correction(-100123, 1, 100, response['text'], 7, 'Автор',
@@ -277,7 +316,7 @@ class ConversationTests(unittest.TestCase):
         receipt = dict(message_id=500, text=text)
         self.store.link_correction(-100123, receipt, identifier)
         self.store.confirm_correction(-100123, 500, text, 7)
-        self.bot.handle(self.update('Почему WiFi тормозит?', 2))
+        self.bot.handle(self.update('Бубус, почему WiFi тормозит?', 2))
         with patch('bot.http_json', return_value=self.model('помехи снижают скорость попробуй другой диапазон.')) as call:
             self.bot.generate(self.bot.jobs.get_nowait())
         data = json.loads(call.call_args.args[1]['messages'][1]['content'])
@@ -289,7 +328,7 @@ class ConversationTests(unittest.TestCase):
         self.assertEqual(len(self.telegram.sent), before)
 
     def test_revision_while_waiting_to_send_discards_reserved_old_answer(self):
-        self.bot.handle(self.update('Почему WiFi медленный?'))
+        self.bot.handle(self.update('Бубус, почему WiFi медленный?'))
         root = self.bot.jobs.get_nowait()
         reservations = []
         def reserve(job):
@@ -301,14 +340,14 @@ class ConversationTests(unittest.TestCase):
                 patch.object(self.bot, 'reserve_utility_send', side_effect=reserve):
             self.bot.process_job(root)
         self.assertEqual(len(reservations), 2)
-        self.assertEqual([row[1] for row in self.telegram.sent], ['новый ответ про копии'])
+        self.assertEqual([row[1] for row in self.telegram.sent], ['новий ответ про копии'])
 
     def test_revision_skips_retry_of_invalid_old_generation(self):
-        self.bot.handle(self.update('Почему WiFi медленный?'))
+        self.bot.handle(self.update('Бубус, почему WiFi медленный?'))
         root = self.bot.jobs.get_nowait()
         def model(*args, **kwargs):
             data = json.loads(args[1]['messages'][1]['content'])
-            if data['current_request'] == 'Почему WiFi медленный?':
+            if data['current_request'] == 'Бубус, почему WiFi медленный?':
                 self.bot.handle(self.update('нет я про резервные копии', 2))
                 return self.model('<think>obsolete</think>')
             return self.model('проверь восстановление резервной копии.')
@@ -345,7 +384,7 @@ class ConversationTests(unittest.TestCase):
         self.assertIn('другим участником', self.store.participant_action(conflict, -100123, 42, 3, owner=True))
         self.assertFalse(self.store.participant_profiles(-200, 'Сижик'))
         self.assertFalse(self.store.participant_profiles(-100123, 'Сижикович'))
-        self.bot.handle(self.update('Кто такой Сижик?', 4))
+        self.bot.handle(self.update('Бубус, кто такой Сижик?', 4))
         with patch('bot.http_json', return_value=self.model('по записи владельца ето участник из Казахстана.')) as call:
             self.bot.generate(self.bot.jobs.get_nowait())
         data = json.loads(call.call_args.args[1]['messages'][1]['content'])

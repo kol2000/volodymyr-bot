@@ -20,6 +20,13 @@ URL = 'https://football.kulichki.net/trans/2026/25766-Test-match.htm'
 
 class PostTests(unittest.TestCase):
     def setUp(self):
+        from unittest.mock import patch
+        compressor = patch(
+            'goal_video_media.compact',
+            side_effect=lambda data: data
+        )
+        compressor.start()
+        self.addCleanup(compressor.stop)
         self.folder = tempfile.TemporaryDirectory()
         self.addCleanup(self.folder.cleanup)
         self.store = Store(Path(self.folder.name)/'bot.sqlite3')

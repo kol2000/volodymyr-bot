@@ -22,13 +22,19 @@ PATH = re.compile(r'/trans/(20\d{2})/(\d+)-[A-Za-z0-9-]+\.htm$')
 
 
 def valid_url(url):
+    from soccer365_football import valid_url as supplemental_url
+    if supplemental_url(url):
+        return True
     parts = urlsplit(url)
     return parts.scheme == 'https' and parts.netloc == 'football.kulichki.net' and PATH.fullmatch(parts.path)
 
 
 def fetch_html(url):
+    from soccer365_football import valid_url as supplemental_url, fetch as supplemental_fetch
+    if supplemental_url(url):
+        return supplemental_fetch(url)
     parts = urlsplit(url)
-    if parts.scheme != 'https' or parts.netloc != 'football.kulichki.net' or not (parts.path == '/' or PATH.fullmatch(parts.path)):
+    if parts.scheme != 'https' or parts.netloc != 'football.kulichki.net' or not (parts.path in ('/', '/trans/') or PATH.fullmatch(parts.path)):
         raise FootballError('invalid_match_url')
     request = urllib.request.Request(url, headers={
         'User-Agent': 'volodymyr-bot/1.0 (+https://github.com/kol2000/volodymyr-bot)',
@@ -57,9 +63,11 @@ def fetch_html(url):
 
 def parse_home(html):
     root = Document(html).root
+    def daily_heading(value):
+        return bool(re.fullmatch(r'Онлайн трансляци[яи]\.?', value.strip(), re.I))
     # Pick the smallest table headed exactly this way, never navigation/news links.
     tables = [n for n in root.walk() if n.tag == 'table' and any(
-        x.tag == 'th' and text(x) == 'Онлайн трансляции.' for x in n.walk())]
+        x.tag == 'th' and daily_heading(text(x)) for x in n.walk())]
     if not tables:
         raise FootballError('missing_daily_selection')
     table = min(tables, key=lambda n: len(list(n.walk())))
@@ -68,7 +76,7 @@ def parse_home(html):
         headings = [n for n in row.children if isinstance(n, Node) and n.tag == 'th']
         if headings:
             heading = text(headings[0])
-            if heading != 'Онлайн трансляции.':
+            if not daily_heading(heading):
                 competition = heading[:120]
             continue
         cells = [n for n in row.children if isinstance(n, Node) and n.tag == 'td']
@@ -98,7 +106,124 @@ def parse_home(html):
     return list(found.values())
 
 
+
+def parse_calendar(html, day):
+    root = Document(html).root
+    heading = "КАЛЕНДАРЬ ОНЛАЙН-ТРАНСЛЯЦИЙ ФУТБОЛЬНЫХ МАТЧЕЙ"
+    archive = "АРХИВЫ ONLINE ТРАНСЛЯЦИЙ"
+
+    if heading not in text(root).upper():
+        raise FootballError("missing_calendar_heading")
+
+    if archive not in text(root).upper():
+        raise FootballError("missing_calendar_archive_boundary")
+
+    found = {}
+    valid_rows = 0
+
+    for row in root.walk():
+        if row.tag != "tr":
+            continue
+
+        cells = [
+            n for n in row.children
+            if isinstance(n, Node) and n.tag == "td"
+        ]
+
+        if len(cells) != 4:
+            continue
+
+        raw_date = text(cells[0]).strip()
+        clock = text(cells[1]).strip()
+
+        if not re.fullmatch(r"\d{2}\.\d{2}\.\d{2}", raw_date):
+            continue
+
+        try:
+            match_day = datetime.strptime(raw_date, "%d.%m.%y").date()
+            datetime.strptime(clock, "%H:%M")
+        except ValueError:
+            raise FootballError("invalid_calendar_date")
+
+        for anchor in cells[2].walk():
+            if anchor.tag != "a":
+                continue
+
+            url = urljoin(BASE, anchor.attrs.get("href", ""))
+            parts = urlsplit(url)
+            path = PATH.fullmatch(parts.path)
+
+            if not path or not valid_url(url) or parts.query or parts.fragment:
+                continue
+
+            label = text(anchor).strip()
+
+            # Archived broadcasts contain a final score.
+            if re.search(r"\s+-\s+\d{1,2}:\d{1,2}\s*$", label):
+                continue
+
+            teams = re.fullmatch(r"(.+?)\s+-\s+(.+)", label)
+
+            if not teams:
+                continue
+
+            competition = text(cells[3]).strip()
+
+            if not competition:
+                raise FootballError("invalid_calendar_competition")
+
+            valid_rows += 1
+
+            if match_day != day or excluded_competition(competition):
+                continue
+
+            item = dict(
+                id=f"fnk:{path[1]}:{path[2]}",
+                url=url,
+                home=teams[1].strip(),
+                away=teams[2].strip(),
+                competition=competition,
+                clock=clock
+            )
+
+            if item["id"] in found and found[item["id"]] != item:
+                raise FootballError("conflicting_calendar_match")
+
+            found[item["id"]] = item
+
+    if not valid_rows:
+        raise FootballError("empty_calendar_structure")
+
+    if len(found) > 40:
+        raise FootballError("too_many_daily_matches")
+
+    return list(found.values())
+
+
+def fetch_daily_selection(fetch, day):
+    try:
+        return parse_home(fetch(BASE + "/?_=" + str(time.time_ns())))
+    except FootballError as error:
+        if str(error) != "missing_daily_selection":
+            raise
+
+        rows = parse_calendar(
+            fetch(BASE + "/trans/?_=" + str(time.time_ns())),
+            day
+        )
+
+        LOG.info(
+            "ФНК: резервный календарь; дата=%s; матчей=%s",
+            day, len(rows)
+        )
+
+        return rows
+
+
 def parse_broadcast(html, selected):
+    from soccer365_football import valid_url as supplemental_url, broadcast
+    if supplemental_url(selected.get('url','')):
+        return broadcast(html,selected)
     root = Document(html).root
     title = next((text(n) for n in root.walk() if n.tag == 'title'), '')
     title_match = re.fullmatch(r'Онлайн трансляция матча (.+?) - (.+?): (\d{1,2}) ([а-я]+) (20\d{2}), .+', title)
@@ -136,10 +261,16 @@ def parse_broadcast(html, selected):
         timed = re.fullmatch(r'\d{1,3}(?:\+\d{1,2})?|\+\d{1,2}', clock)
         # FNK also posts period whistles with an empty minute cell.
         description = text(cells[2])
+        if not timed and '0.gif' in icons:
+            continue  # FNK pre-match editorial, including recaps of cancelled goals.
         if not timed and not (clock in ('', '-', '—') and
                               (phase_icons.intersection(icons) or cancelled_goal(description))):
             continue
         events.append((clock if timed else '', icons, description))
+    # Untimed cancellations can be part of a pre-match recap of older games.
+    # Keep them only when this feed also has actual match-time/period evidence.
+    if not any(clock or phase_icons.intersection(icons) for clock, icons, _ in events):
+        events = []
     # A stale/mislabelled end1 icon must not reopen halftime after the second
     # half. Use source markers/minutes, never elapsed wall time or score alone.
     second_half = any('2t.gif' in icons or
@@ -259,7 +390,7 @@ class KulichkiScoreboard:
                 return [match for match in cached[1] if not excluded_competition(match.competition)], cached[2]
             due = rollover or self.home_at is None or now - self.home_at >= IDLE_INTERVAL
             if due:
-                self.home_list = parse_home(self.fetch(BASE + '/?_=' + str(time.time_ns())))
+                self.home_list = fetch_daily_selection(self.fetch, today)
                 self.home_at = self.clock()
                 self.home_day = datetime.fromtimestamp(self.home_at,MOSCOW).date()
             selected = {row['id']: row for row in self.home_list if not excluded_competition(row['competition'])}
@@ -304,7 +435,8 @@ class KulichkiScoreboard:
                 self.store.set(PREFIX + 'fnk_selection', [dict(id=m.id, competition=m.competition,
                     home=m.home, away=m.away, kickoff=m.kickoff, status=m.status, label=m.label,
                     home_score=m.home_score, away_score=m.away_score, url=m.url, source=NAME, checked=m.checked)
-                    for m in self.matches.values()])
+                    for m in self.matches.values()] + [r for r in self.store.get(PREFIX + 'fnk_selection', [])
+                        if r.get('id','').startswith('s365:')])
             result = sorted((m for key, m in self.matches.items() if key not in failed and
                              datetime.fromtimestamp(m.kickoff, MOSCOW).date() == day),
                             key=lambda m: (m.kickoff, m.id))

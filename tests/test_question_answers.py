@@ -50,9 +50,12 @@ class QuestionTests(unittest.TestCase):
                 self.assertFalse(thoughtful_request(text))
         self.assertFalse(ends_question('Бубус, объясни DNS'))
 
-    def test_any_final_question_activates_with_automation_disabled_and_no_nickname(self):
+    def test_unaddressed_question_stays_silent_but_direct_question_activates(self):
         self.store.set('automatic', False)
         self.bot.handle(self.message('Почему WiFi медленнее кабеля?'))
+        self.assertTrue(self.bot.jobs.empty())
+        self.assertTrue(self.bot.utility_jobs.empty())
+        self.bot.handle(self.message('Бубус, почему WiFi медленнее кабеля?', number=2))
         job = self.bot.jobs.get_nowait()
         self.assertTrue(job['thoughtful'])
         self.assertFalse(job['automatic'])
@@ -64,17 +67,17 @@ class QuestionTests(unittest.TestCase):
         self.assertTrue(self.bot.jobs.get_nowait()['thoughtful'])
         self.assertTrue(self.bot.jobs.empty())
         self.store.set('request:-100', 0)
-        self.bot.handle(self.message('цацик', number=2))
+        self.bot.handle(self.message('Бубус', number=2))
         self.assertFalse(self.bot.jobs.get_nowait()['thoughtful'])
 
     def test_question_does_not_bypass_scope_staleness_commands_or_deduplication(self):
-        self.bot.handle(self.message('Как работает DNS?', chat=-200))
+        self.bot.handle(self.message('Бубус, как работает DNS?', chat=-200))
         self.bot.handle(self.message('/say@other_bot почему?', number=2))
-        stale = self.message('Что случилось?', number=3)
+        stale = self.message('Бубус, что случилось?', number=3)
         stale['message']['date'] -= 121
         self.bot.handle(stale)
         self.assertTrue(self.bot.jobs.empty())
-        fresh = self.message('Как работает DNS?', number=4)
+        fresh = self.message('Бубус, как работает DNS?', number=4)
         self.bot.handle(fresh)
         self.store.set('request:-100', 0)
         self.bot.handle(fresh)
@@ -91,8 +94,8 @@ class QuestionTests(unittest.TestCase):
                 ('Володька, какая погода в Орле?', 'weather'),
                 ('Володька, какой счет ЦСКА?', 'football'),
                 ('Володька, что умеешь?', 'help'),
-                ('какой счет ЦСКА?', 'football'),
-                ('что умеешь?', 'help')], 1):
+                ('/football ЦСКА', 'football'),
+                ('Бубус, что умеешь?', 'help')], 1):
             with self.subTest(text=text):
                 self.store.set('request:-100', 0)
                 self.bot.handle(self.message(text, number))
@@ -121,7 +124,12 @@ class QuestionTests(unittest.TestCase):
         self.assertNotIn('style_examples', data)
         archive.assert_not_called()
         approved.assert_not_called()
-        self.assertEqual(model.call_args.args[1]['messages'][0]['content'], STANDARD_PROMPT)
+        prompt = model.call_args.args[1]['messages'][0]['content']
+        from bot import PERSONAL_RULES
+        expected_prompt = STANDARD_PROMPT
+        if data.get('current_participant'):
+            expected_prompt += '\n' + PERSONAL_RULES
+        self.assertEqual(prompt, expected_prompt)
         self.assertEqual(model.call_args.args[1]['options']['num_ctx'], MODEL_CONTEXT)
         self.assertEqual(model.call_args.args[1]['options']['num_predict'], 256)
         self.assertEqual(model.call_args.kwargs['timeout'], 120)
@@ -178,7 +186,7 @@ class QuestionTests(unittest.TestCase):
             with self.assertLogs('volodymyr', 'WARNING') as logs:
                 self.bot.process_job(self.job())
         self.assertEqual(model.call_count, 1)
-        self.assertEqual(self.telegram.sent[0][1], FALLBACK)
+        self.assertEqual(self.telegram.sent[0][1], FALLBACK.replace('ы','и').replace('Ы','И'))
         self.assertNotIn('private-url-token', '\n'.join(logs.output))
         parody.assert_not_called()
 

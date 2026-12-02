@@ -1,0 +1,20 @@
+[Unit]
+Description=Bubus Europa Cup and national teams verified history refresh
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=3600
+StartLimitBurst=3
+
+[Service]
+Type=oneshot
+User=botadmin
+WorkingDirectory=/home/botadmin/volodymyr_bot
+ExecStart=/usr/bin/flock -n /home/botadmin/volodymyr_bot/state/football_expansion_refresh.lock /usr/bin/python3 -B football_expansion_data.py
+TimeoutStartSec=20min
+Restart=on-failure
+RestartSec=120
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/home/botadmin/volodymyr_bot/state
+PrivateTmp=true
