@@ -8,6 +8,7 @@ import re
 import sqlite3
 import threading
 import time
+import humor_context
 from panel_settings import trigger_matches, apply_football_request
 from common import bubus_spelling
 from datetime import datetime
@@ -1182,7 +1183,8 @@ class Bot:
             job['_local_reply'] = 'bot_call'
             return answer
         # Own previous output must not become the subject of an unrelated request.
-        context = [row for row in self.store.context(job['chat_id'], limit=20)
+        context = [row for row in self.store.context(job['chat_id'], limit=20,
+                   before=job.get('queued_at'),before_id=job.get('reply_to'),max_age=600,human_only=True)
                    if row['human'] and not row['text'].startswith('/')][-6:]
         call_words = answer_key(job['text']).split()
         nickname_call = bool(call_words) and (all(word in TRIGGER_FORMS for word in call_words)
@@ -1218,6 +1220,10 @@ class Bot:
         if self.store.get(f'calm_until:{job["chat_id"]}:{job.get("user_id")}',0)>time.time():
             tone = 'calm'
         data['reply_tone'] = tone
+        data['reply_context'] = humor_context.reply_context(self.store,job,nickname_call)
+        data['recent_replies_to_avoid'] = [] if nickname_call else humor_context.recent_phrases(previous)
+        if data['reply_context']:
+            data['live_context'] = []  # Explicit reply outranks unrelated crowd chatter.
         model_request = job['text']
         if direct_reply:
             if data['conversation_roles']['address_kind'] == 'bot_address':
@@ -1248,14 +1254,15 @@ class Bot:
             if self.superseded(job):
                 return None
             prompt = self.manual_prompt + '\n' + data['reply_brief'] if direct_reply else self.prompt
+            prompt += '\n' + humor_context.RULES
             if data['current_participant']:
                 prompt += '\n' + PERSONAL_RULES
             if job.get('situation'):
                 prompt += '\n' + situational_activity.RULES
             if direct_reply and tone == 'calm':
-                prompt += '\nСобеседник недоволен: ответь спокойно, без ругани, иронии и встречных обвинений. Уточни, что исправить, если это неясно.'
+                prompt += '\nВыбран спокойный тон: ответь по существу без ругани и подколов. Не считай собеседника недовольным без основания.'
             elif direct_reply and tone == 'playful':
-                prompt += '\nДопустима лёгкая ирония по смыслу текущей реплики, без случайных оскорблений и выдуманных фактов.'
+                prompt += '\nПодхвати игровую реплику: один точный подкол или самоирония по её смыслу. Не превращай её в справку и не выдумывай факты.'
             if job.get('tease_target'):
                 prompt += ('\nСейчас напиши короткий дружеский язвительный подкол участнику франки по его '
                            'реплике current_request. Не выдумывай его поступки или биографию. '
@@ -1263,6 +1270,8 @@ class Bot:
                            'Верни только реплику без @упоминания: адресат добавляется программой.')
             if attempt:
                 prompt += '\nПредыдущий вариант не подошёл. Дай новую готовую реплику на 3–12 слов одной строкой по теме current_request. Без анализа, пояснений и оскорблений защищённых групп. Не повторяй уже сказанные реплики, даже с другой пунктуацией.'
+                if reason in ('humor_meta_preface','repeated_banter_opening'):
+                    prompt += '\nСразу ответь по смыслу без объявления шутки. Смени заход и конструкцию, не добавляй новый эпитет к старой фразе.'
                 if reason == 'unconnected_particles':
                     prompt += '\nСформулируй одно законченное предложение обычным русским языком. Поддень конкретную мысль собеседника, не демонстрируй набор ругательств.'
                 if reason in ('request_echo', 'address_role_reversal', 'event_role_reversal'):
@@ -1281,6 +1290,7 @@ class Bot:
                     prompt += '\nНе печатай входную реплику и не разыгрывай диалог. Верни только собственный ответ одной строкой, без цитирования current_request.'
             retry_data = dict(data, style_examples=[], live_context=context[-2:],
                               previous_failure=reason) if attempt else data
+            if data['reply_context']:retry_data['live_context']=[]
             if attempt and reason in ('request_echo', 'event_role_reversal', 'reported_addressee_reversal'):
                 retry_data['repair_candidate'] = clean_text(answer)[:220]
                 if direct_reply and roles['address_kind'] == 'bot_address':
@@ -1331,6 +1341,7 @@ class Bot:
                 reason = 'length_limit'
             else:
                 reason = response_problem(answer, previous, subject)
+                if not reason:reason=humor_context.style_problem(answer,job['text'],previous)
                 if not reason and direct_reply and tone == 'calm' and re.search(r'\b(?:дурак|идиот|мудак|сука|заткнись|сам\s+виноват)\b',answer,re.I):
                     reason = 'tone_mismatch'
                 if not reason:

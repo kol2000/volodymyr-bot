@@ -4,7 +4,7 @@ import re
 CALL = re.compile(r'^\s*(?:(?:@[a-z0-9_]+|бубус|бубуська|володька|володько)[\s,:!]+)+', re.I)
 CONTROLS = {'короче': 'concise', 'покороче': 'concise', 'кратко': 'concise',
             'объясни нормально': 'plain', 'объясни проще': 'plain',
-            'без приколов': 'serious', 'по делу': 'serious',
+            'без приколов': 'serious', 'без шуток': 'serious', 'по делу': 'serious',
             'приведи пример': 'example', 'еще пример': 'example', 'ещё пример': 'example'}
 AMENDMENT = re.compile(r'^(?:нет\b|не так\b|неправильно\b|я (?:про|имел в виду)\b|уточн(?:ю|ение)\b|'
                        r'поправка\b|точнее\b|а (?:если|почему|как|зачем|когда)\b)', re.I)
@@ -209,7 +209,7 @@ def dialogue_tone(text):
     if roles.get('reply_scope'):
         return 'conversational'
     visible = re.sub(r'«[^»]*»|"[^"]*"|`[^`]*`',' ',text)
-    if re.search(r'\b(?:не\s+умничай|хватит|надоело|достал|без\s+(?:грубости|подколов|оскорблений)|'
+    if re.search(r'\b(?:не\s+до\s+шуток|не\s+подкалывай|не\s+умничай|хватит|надоело|достал|без\s+(?:шуток|грубости|подколов|оскорблений)|'
                  r'слишком\s+грубо|не\s+так\s+понял|по\s+делу)\b',visible,re.I):
         return 'calm'
     return 'playful' if banter_request(text) else 'conversational'
