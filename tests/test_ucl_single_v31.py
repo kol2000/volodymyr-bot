@@ -1,4 +1,5 @@
 import unittest
+import json
 
 from datetime import datetime, timezone
 from types import SimpleNamespace
@@ -10,6 +11,12 @@ import football_ucl_single_v31 as single
 class UCLSingleTests(unittest.TestCase):
 
     def setUp(self):
+
+        # Unit tests must not require the private production state directory.
+        mapping = SimpleNamespace(read_text=lambda: json.dumps(list(single.mapping.TEAMS.values())))
+        override = patch.object(single.v15, 'MAPPING', mapping)
+        override.start()
+        self.addCleanup(override.stop)
 
         self.now = datetime.now(timezone.utc)
 

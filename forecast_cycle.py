@@ -99,6 +99,9 @@ def run(days=3,limit=20,write=False,with_model=False,folder=JOURNAL):
                         "V8": "v8_ensemble",
                         "RPL-Ensemble50": "rpl_ensemble50",
                         "UCL-Poisson12-or-Elo": "ucl_poisson_elo",
+                        "UEL-Math-v1": "uel_math_v1",
+                        "RussianCup-Math-v1": "cup_math_v1",
+                        "National-Math-v1": "national_math_v1",
                         "legacy": "legacy",
                     }[family],
                 ))

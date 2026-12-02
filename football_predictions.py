@@ -378,6 +378,9 @@ class Predictions:
                     "V8": "BUBUS_V8_STRICT_USED",
                     "RPL-Ensemble50": "BUBUS_RPL_STRICT_USED",
                     "UCL-Poisson12-or-Elo": "BUBUS_UCL_STRICT_USED",
+                    "UEL-Math-v1": "BUBUS_UEL_STRICT_USED",
+                    "RussianCup-Math-v1": "BUBUS_CUP_STRICT_USED",
+                    "National-Math-v1": "BUBUS_NATIONAL_STRICT_USED",
                 }[family]
 
                 v8log.info(

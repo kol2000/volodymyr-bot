@@ -106,7 +106,8 @@ class PredictionTests(unittest.TestCase):
         self.assertIsNone(request('почему небо синее',addressed=True,context=context))
         self.assertIsNone(request('А счёт?',addressed=True))
 
-    def test_index_identity_and_full_answer(self):
+    @patch('football_forecast_router.supported', return_value=False)
+    def test_legacy_index_identity_and_full_answer(self, _legacy_route):
         index=''.join(f'<a href="/ruschamp/2027/teams/{slug}.htm">{team}</a>' for slug,team in [('krasnodar','Краснодар'),('dinamo','Динамо-Москва')])
         self.assertEqual(len(team_index(index,2027)),2)
         match=SimpleNamespace(id='one',home='Краснодар',away='Динамо',competition='Кубок России',status='scheduled',kickoff=NOW+9000)

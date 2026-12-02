@@ -10,7 +10,7 @@ from health_metrics import atomic
 
 HEALTH=STATE/'health'
 BACKUPS=STATE/'health_backups'
-TIMERS=('bubus-forecast-cycle.timer','bubus-forecast-weekly.timer','bubus-chat-awards.timer','bubus-chat-memory.timer')
+TIMERS=('bubus-forecast-cycle.timer','bubus-forecast-weekly.timer','bubus-chat-awards.timer','bubus-chat-memory.timer','bubus-expansion-refresh.timer')
 
 
 def result(status,detail):return dict(status=status,detail=detail,checked=time.time())

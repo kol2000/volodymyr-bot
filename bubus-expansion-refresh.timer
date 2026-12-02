@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily refresh of Bubus expansion forecast history
+
+[Timer]
+OnCalendar=*-*-* 06:20:00 Europe/Moscow
+RandomizedDelaySec=120
+Persistent=true
+Unit=bubus-expansion-refresh.service
+
+[Install]
+WantedBy=timers.target

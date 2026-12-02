@@ -1,0 +1,311 @@
+{
+  "date": "2026-12-02",
+  "research_id": "2d85262318296ee2fc4690c2a97414c3dcff99aadff90ab27c1ae09968e59ead",
+  "snapshot": "d5ee029dcec13c009732a0a695e82bdcc7b8eeee84c15cd8f154215ceb0bb768",
+  "algorithm_sha256": "4d5d99624d8d3ac5c5a3928ec2425e2bb60c5a124424a69ad217dd4b44db891a",
+  "before": "2026-12-02",
+  "families": {
+    "CUP": {
+      "holdout_start": "2025-11-05",
+      "last_date": "2026-11-26",
+      "metrics": {
+        "holdout": {
+          "dixon_coles": {
+            "accuracy": 0.5555555555555556,
+            "brier": 0.614958329200363,
+            "calibration_ece_10_bins": 0.11485695265240374,
+            "logloss": 1.0494438282372063,
+            "n": 45
+          },
+          "elo20": {
+            "accuracy": 0.5111111111111111,
+            "brier": 0.6175269397029275,
+            "calibration_ece_10_bins": 0.056338868059558636,
+            "logloss": 1.0301074219873425,
+            "n": 45
+          },
+          "elo40": {
+            "accuracy": 0.5777777777777777,
+            "brier": 0.603164006146615,
+            "calibration_ece_10_bins": 0.12632494808746086,
+            "logloss": 1.0155081370778412,
+            "n": 45
+          },
+          "ensemble": {
+            "accuracy": 0.5555555555555556,
+            "brier": 0.6108310813435252,
+            "calibration_ece_10_bins": 0.10769078292037773,
+            "logloss": 1.026343666787328,
+            "n": 45
+          },
+          "poisson": {
+            "accuracy": 0.5555555555555556,
+            "brier": 0.6109923026077526,
+            "calibration_ece_10_bins": 0.08799359314100634,
+            "logloss": 1.0395078098097383,
+            "n": 45
+          },
+          "prior": {
+            "accuracy": 0.3111111111111111,
+            "brier": 0.6672967418359742,
+            "calibration_ece_10_bins": 0.14158011913632554,
+            "logloss": 1.087753646848023,
+            "n": 45
+          }
+        },
+        "validation": {
+          "dixon_coles": {
+            "accuracy": 0.6086956521739131,
+            "brier": 0.5372548611009106,
+            "calibration_ece_10_bins": 0.13088620977432822,
+            "logloss": 0.9168467619697018,
+            "n": 46
+          },
+          "elo20": {
+            "accuracy": 0.5217391304347826,
+            "brier": 0.5737482811662169,
+            "calibration_ece_10_bins": 0.12197155701855372,
+            "logloss": 0.9701495677234808,
+            "n": 46
+          },
+          "elo40": {
+            "accuracy": 0.5869565217391305,
+            "brier": 0.5456908141493666,
+            "calibration_ece_10_bins": 0.0931791641838202,
+            "logloss": 0.9308743944510599,
+            "n": 46
+          },
+          "ensemble": {
+            "accuracy": 0.5652173913043478,
+            "brier": 0.552140114187062,
+            "calibration_ece_10_bins": 0.0823929679587624,
+            "logloss": 0.9394964537070705,
+            "n": 46
+          },
+          "poisson": {
+            "accuracy": 0.6086956521739131,
+            "brier": 0.5354899248260437,
+            "calibration_ece_10_bins": 0.10268495694508806,
+            "logloss": 0.9147957242064391,
+            "n": 46
+          },
+          "prior": {
+            "accuracy": 0.41304347826086957,
+            "brier": 0.655081933805878,
+            "calibration_ece_10_bins": 0.06308118349199841,
+            "logloss": 1.0778794537599394,
+            "n": 46
+          }
+        }
+      },
+      "rows": 285,
+      "selected": "poisson",
+      "selection": "minimum validation logloss; frozen before holdout; no holdout tuning",
+      "validation_start": "2024-11-05"
+    },
+    "NATIONAL": {
+      "holdout_start": "2025-01-04",
+      "last_date": "2026-11-17",
+      "metrics": {
+        "holdout": {
+          "dixon_coles": {
+            "accuracy": 0.5777777777777777,
+            "brier": 0.5537071609671702,
+            "calibration_ece_10_bins": 0.04120303039940991,
+            "logloss": 0.9372829882449568,
+            "n": 1485
+          },
+          "elo20": {
+            "accuracy": 0.5872053872053872,
+            "brier": 0.5470532905126141,
+            "calibration_ece_10_bins": 0.08517959129954364,
+            "logloss": 0.9307437411601404,
+            "n": 1485
+          },
+          "elo40": {
+            "accuracy": 0.6006734006734007,
+            "brier": 0.5289546742069953,
+            "calibration_ece_10_bins": 0.06469262924072804,
+            "logloss": 0.9029068923009322,
+            "n": 1485
+          },
+          "ensemble": {
+            "accuracy": 0.5831649831649832,
+            "brier": 0.5440023568462503,
+            "calibration_ece_10_bins": 0.06225087688401105,
+            "logloss": 0.9246453843634409,
+            "n": 1485
+          },
+          "poisson": {
+            "accuracy": 0.5771043771043771,
+            "brier": 0.5521282294938047,
+            "calibration_ece_10_bins": 0.03208662417308761,
+            "logloss": 0.9350935811319637,
+            "n": 1485
+          },
+          "prior": {
+            "accuracy": 0.48013468013468014,
+            "brier": 0.6307131749058617,
+            "calibration_ece_10_bins": 0.006953977557473173,
+            "logloss": 1.0456417190305383,
+            "n": 1485
+          }
+        },
+        "validation": {
+          "dixon_coles": {
+            "accuracy": 0.5452742894910774,
+            "brier": 0.5624899970471855,
+            "calibration_ece_10_bins": 0.019748238679115824,
+            "logloss": 0.9478663627289521,
+            "n": 1513
+          },
+          "elo20": {
+            "accuracy": 0.566424322538004,
+            "brier": 0.5630014613202116,
+            "calibration_ece_10_bins": 0.06912697387883383,
+            "logloss": 0.9535867119957099,
+            "n": 1513
+          },
+          "elo40": {
+            "accuracy": 0.5710508922670192,
+            "brier": 0.5470735368183599,
+            "calibration_ece_10_bins": 0.04160490818273916,
+            "logloss": 0.9287354714419627,
+            "n": 1513
+          },
+          "ensemble": {
+            "accuracy": 0.5604758757435558,
+            "brier": 0.5573583058901896,
+            "calibration_ece_10_bins": 0.05042100619642751,
+            "logloss": 0.943347855390475,
+            "n": 1513
+          },
+          "poisson": {
+            "accuracy": 0.5452742894910774,
+            "brier": 0.5617337405527139,
+            "calibration_ece_10_bins": 0.022504307155763598,
+            "logloss": 0.9468353953926688,
+            "n": 1513
+          },
+          "prior": {
+            "accuracy": 0.4666226040978189,
+            "brier": 0.6383286870878168,
+            "calibration_ece_10_bins": 0.008025197804635467,
+            "logloss": 1.0573646717712282,
+            "n": 1513
+          }
+        }
+      },
+      "rows": 6450,
+      "selected": "elo40",
+      "selection": "minimum validation logloss; frozen before holdout; no holdout tuning",
+      "validation_start": "2023-03-22"
+    },
+    "UEL": {
+      "holdout_start": "2024-12-12",
+      "last_date": "2026-11-26",
+      "metrics": {
+        "holdout": {
+          "dixon_coles": {
+            "accuracy": 0.5504087193460491,
+            "brier": 0.5905136477714656,
+            "calibration_ece_10_bins": 0.06747567679451971,
+            "logloss": 0.9927328222574332,
+            "n": 367
+          },
+          "elo20": {
+            "accuracy": 0.5286103542234333,
+            "brier": 0.5966333182235932,
+            "calibration_ece_10_bins": 0.07809069740818578,
+            "logloss": 0.9988149807673024,
+            "n": 367
+          },
+          "elo40": {
+            "accuracy": 0.5095367847411444,
+            "brier": 0.588997000057832,
+            "calibration_ece_10_bins": 0.07077560053452943,
+            "logloss": 0.9881993898632118,
+            "n": 367
+          },
+          "ensemble": {
+            "accuracy": 0.5449591280653951,
+            "brier": 0.5886093369519617,
+            "calibration_ece_10_bins": 0.07337447319352115,
+            "logloss": 0.9880861786908323,
+            "n": 367
+          },
+          "poisson": {
+            "accuracy": 0.5504087193460491,
+            "brier": 0.5866289613099146,
+            "calibration_ece_10_bins": 0.059490059419308884,
+            "logloss": 0.9860360329395791,
+            "n": 367
+          },
+          "prior": {
+            "accuracy": 0.5013623978201635,
+            "brier": 0.6170935743132965,
+            "calibration_ece_10_bins": 0.022410977726460758,
+            "logloss": 1.0239068779828138,
+            "n": 367
+          }
+        },
+        "validation": {
+          "dixon_coles": {
+            "accuracy": 0.5179063360881543,
+            "brier": 0.5909792602681959,
+            "calibration_ece_10_bins": 0.04548619128801776,
+            "logloss": 0.9908432304894806,
+            "n": 363
+          },
+          "elo20": {
+            "accuracy": 0.509641873278237,
+            "brier": 0.6051362644214696,
+            "calibration_ece_10_bins": 0.0672098494602258,
+            "logloss": 1.0116516188448132,
+            "n": 363
+          },
+          "elo40": {
+            "accuracy": 0.5289256198347108,
+            "brier": 0.5987029712875555,
+            "calibration_ece_10_bins": 0.04685426690831017,
+            "logloss": 1.0022640442051853,
+            "n": 363
+          },
+          "ensemble": {
+            "accuracy": 0.5261707988980716,
+            "brier": 0.5939115723824764,
+            "calibration_ece_10_bins": 0.0461174924885157,
+            "logloss": 0.9957815660469898,
+            "n": 363
+          },
+          "poisson": {
+            "accuracy": 0.5179063360881543,
+            "brier": 0.5894878360909176,
+            "calibration_ece_10_bins": 0.04961939656597954,
+            "logloss": 0.9885337714980681,
+            "n": 363
+          },
+          "prior": {
+            "accuracy": 0.48484848484848486,
+            "brier": 0.6300795461175648,
+            "calibration_ece_10_bins": 0.010868439291172845,
+            "logloss": 1.045313293697379,
+            "n": 363
+          }
+        }
+      },
+      "rows": 2124,
+      "selected": "poisson",
+      "selection": "minimum validation logloss; frozen before holdout; no holdout tuning",
+      "validation_start": "2022-09-08"
+    }
+  },
+  "source_errors": 68,
+  "coverage": "ESPN full-time only; Russian Cup explicitly dated reports; no claim of exhaustive history",
+  "source_urls": [
+    "https://site.api.espn.com/apis/site/v2/sports/soccer/",
+    "https://football.kulichki.net/ruscup/",
+    "https://www.rfs.ru/cup/news/220827"
+  ],
+  "scope": "Historical research, not prospective accuracy or profit evidence"
+}

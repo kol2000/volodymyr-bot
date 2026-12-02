@@ -40,6 +40,11 @@ def family_for_competition(competition):
     if competition in UCL_COMPETITIONS:
         return "UCL-Poisson12-or-Elo"
 
+    from football_expansion_model import family, FAMILIES
+    expansion = family(competition)
+    if expansion:
+        return FAMILIES[expansion]
+
     return "legacy"
 
 
@@ -92,6 +97,9 @@ def calculate(match, now=None):
 
             record = calculate_ucl(match, now=now)
 
+        elif family in ("UEL-Math-v1", "RussianCup-Math-v1", "National-Math-v1"):
+            from football_expansion_model import calculate_match as calculate_expansion
+            record = calculate_expansion(match, now=now)
         else:
             record = calculate_match(match, now=now)
 
@@ -106,6 +114,9 @@ def calculate(match, now=None):
     expected_league = (
         "RPL" if family == "RPL-Ensemble50"
         else "UCL" if family == "UCL-Poisson12-or-Elo"
+        else "UEL" if family == "UEL-Math-v1"
+        else "CUP" if family == "RussianCup-Math-v1"
+        else "NATIONAL" if family == "National-Math-v1"
         else LEAGUES[match.competition]
     )
 

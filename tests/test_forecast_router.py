@@ -96,7 +96,7 @@ class ForecastRouterTests(unittest.TestCase):
                 router.calculate(self.match, self.now)
 
     def test_unsupported_competition(self):
-        self.match.competition = "Кубок России"
+        self.match.competition = "Чемпионат Марса"
 
         with patch.object(router, "calculate_match") as calc:
             with self.assertRaises(router.ForecastUnavailable):

@@ -25,7 +25,7 @@ def competition_kind(name):
     if 'кубок россии' in n: return 'russian_cup'
     if 'лига чемпионов' in n: return 'champions_league'
     if 'лига европы' in n: return 'europa_league'
-    if any(s in n for s in ('лига наций', 'чемпионат мира', 'чемпионат европы', 'сборные', 'отбор чм', 'отбор евро')) and 'клубный' not in n:
+    if any(s in n for s in ('лига наций', 'чемпионат мира', 'чемпионат европы', 'сборные', 'отбор чм', 'отбор евро', 'кубок америки', 'кубок африки', 'кубок азии', 'золотой кубок')) and 'клубный' not in n:
         return 'national'
     if any(s in n for s in ('премьер-лига россии', 'премьер-лига,', 'российская премьер', 'рпл')) or n.strip() == 'премьер-лига': return 'rpl'
     if any('чемпионат '+s in n for s in ('англии','испан','италии','германии','франции','португалии','нидерландов','голландии','турции','украины')): return 'european_league'
@@ -245,6 +245,36 @@ def build_v8(service, match):
     return validate(record)
 
 
+EXPANSION_METHODS = {'UEL-Math-v1': 'uel_math_v1', 'RussianCup-Math-v1': 'cup_math_v1',
+                     'National-Math-v1': 'national_math_v1'}
+
+
+def build_expansion(service, match):
+    from football_forecast_router import calculate, ForecastUnavailable
+    now = service.clock()
+    try:
+        value = calculate(match, now=datetime.fromtimestamp(now, timezone.utc))
+    except ForecastUnavailable as error:
+        raise ValueError('Expansion forecast unavailable: ' + str(error)) from error
+    if value['model'] not in EXPANSION_METHODS:
+        raise ValueError('Unexpected expansion family')
+    record = dict(schema=VERSION, match_id=match.id, competition=match.competition,
+        kind=competition_kind(match.competition), home=match.home, away=match.away,
+        kickoff=match.kickoff, created=now, market='90_minutes_1x2',
+        source_url=getattr(match,'url',''), source_checked=getattr(match,'checked',0),
+        production_eligible=False, probabilities=[value['probabilities'][k] for k in ('home','draw','away')],
+        score=value['score'], method=EXPANSION_METHODS[value['model']], model_version=value['model'],
+        engine_version=value['engine_version'], confidence='research', training_before=value['training_before'],
+        expected_goals=value['expected_goals'], score_probability=value['score_probability'],
+        over=value['over'], btts=value['btts'], used_engine=value['used'],
+        team_history=value['team_history'], venue_assumption=value['venue_assumption'],
+        evidence=[dict(snapshot_id=value['snapshot_id'], selection_id=value['selection_id'],
+                       history_count=value['history_count'], league=value['league'])])
+    if service.clock() >= match.kickoff:
+        raise ValueError('Match started during expansion calculation')
+    return validate(record)
+
+
 def build(service, match, model=None):
     from football_predictions import BASE, LEAGUES, canonical, team_index, results, estimate
     from live_football import MOSCOW, FootballError
@@ -268,6 +298,9 @@ def build(service, match, model=None):
 
         if family == "UCL-Poisson12-or-Elo":
             return build_ucl(service, match)
+
+        if family in EXPANSION_METHODS:
+            return build_expansion(service, match)
 
         return build_v8(service, match)
 
@@ -349,7 +382,7 @@ def render(record):
     from live_football import MOSCOW
     validate(record)
 
-    if record["method"] in (
+    if record["method"] in EXPANSION_METHODS.values() or record["method"] in (
         "rpl_ensemble50", "ucl_poisson_elo"
     ):
 
@@ -408,6 +441,13 @@ def render(record):
                 + escape(record["used_engine"])
             )
 
+        if record['method'] in EXPANSION_METHODS.values():
+            lines = [line.replace('Наиболее вероятный счёт:', 'Счёт выбранного исхода:') for line in lines]
+            if min(record.get('team_history', [0,0])) < 5:
+                lines.append('<i>Истории одной из команд мало. Оценка сильнее опирается на средние показатели турнира.</i>')
+            if record.get('venue_assumption') == 'neutral':
+                lines.append('<i>Расчёт без преимущества домашнего поля.</i>')
+
         return bubus_spelling(
             HTMLMessage("\n".join(lines))
         )
@@ -447,6 +487,10 @@ def write_once(path, value):
 
 def model_family(record):
     method = record.get("method")
+
+    for family, candidate in EXPANSION_METHODS.items():
+        if method == candidate:
+            return family
 
     if method == "v8_ensemble":
         return "V8"
@@ -537,7 +581,7 @@ def settle(record, match, folder=JOURNAL, now=None):
     # Knockout scoreboards can include extra time/shootouts. Require a complete
     # event ledger and never silently grade those totals as a 90-minute result.
     if record['kind'] in ('russian_cup','champions_league','europa_league','national'):
-        if not match.goals or len(match.goals)!=sum(score):return 'regulation_unconfirmed'
+        if (not match.goals and score != [0,0]) or len(match.goals)!=sum(score):return 'regulation_unconfirmed'
         regular=[0,0];previous=[0,0]
         for goal in match.goals:
             values=list(goal.score);diff=[values[i]-previous[i] for i in (0,1)]

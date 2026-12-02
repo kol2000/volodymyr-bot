@@ -94,13 +94,13 @@ class UCLRouterTests(unittest.TestCase):
             service.identity(record),
         )
 
-    def test_europa_league_unchanged(self):
+    def test_europa_league_separate_from_ucl(self):
 
         self.assertEqual(
             router.family_for_competition(
                 "Лига Европы УЕФА"
             ),
-            "legacy",
+            "UEL-Math-v1",
         )
 
 

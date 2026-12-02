@@ -13,8 +13,11 @@ class ForecastTests(unittest.TestCase):
   return Match('s365:123',competition,'Динамо Москва','Краснодар',2000000000,'scheduled','',None,None,'https://soccer365.ru/games/123/')
  def forecast(self,competition='Кубок России'):
   engine=Predictions(None,fetcher=lambda u: (_ for _ in ()).throw(FootballError('offline')),clock=lambda:1900000000)
-  return service.build(engine,self.match(competition),model=lambda d:{'score':[2,1]})
- def test_all_competitions(self):
+  # Old journal records must remain readable/settleable after strict routing.
+  # New specialized routes are exercised independently in test_expansion_models.
+  with patch('football_forecast_router.supported',return_value=False):
+   return service.build(engine,self.match(competition),model=lambda d:{'score':[2,1]})
+ def test_legacy_record_compatibility_all_competitions(self):
   for c in ['Премьер-лига, 15-й тур','Кубок России','Лига Европы УЕФА','Лига наций УЕФА','Товарищеские матчи (сборные)','Чемпионат мира - Квалификация']:
    with self.subTest(c=c),patch.object(service,'national_estimate',return_value=None):
     r=self.forecast(c);self.assertEqual(r['score'],[2,1]);self.assertNotIn('Основное время:',str(service.render(r)));self.assertIn('<i>',str(service.render(r)));self.assertIsNone(r['probabilities'])
@@ -68,11 +71,15 @@ class ForecastTests(unittest.TestCase):
    saved=json.loads(next((Path(temp)/'results').glob('*.json')).read_text());self.assertEqual(saved['score_90'],[1,1])
    self.assertEqual(report(temp)['russian_cup']['settled'],1)
  def test_ambiguous_cup_and_postponement(self):
-  r=self.forecast();m=replace(self.match(),status='finished',home_score=0,away_score=0)
+  r=self.forecast();m=replace(self.match(),status='finished',home_score=1,away_score=0)
   with tempfile.TemporaryDirectory() as temp:
    self.assertEqual(service.settle(r,m,temp,now=m.kickoff+10000),'regulation_unconfirmed')
    self.assertEqual(service.settle(r,replace(m,kickoff=m.kickoff+86400),temp,now=m.kickoff+10000),'schedule_changed')
    self.assertFalse((Path(temp)/'results').exists())
+ def test_confirmed_zero_zero_needs_no_goal_events(self):
+  r=self.forecast();m=replace(self.match(),status='finished',home_score=0,away_score=0)
+  with tempfile.TemporaryDirectory() as temp:
+   self.assertEqual(service.settle(r,m,temp,now=m.kickoff+10000),'recorded')
  def test_nations_no_target_or_future(self):
   rows=[dict(match_date='2026-01-01',home='France',away='England',home_goals=1,away_goals=0,neutral=True,id=i) for i in range(6)]
   with patch('football_nations_v10.load',return_value=rows),patch.object(Path,'exists',return_value=True):

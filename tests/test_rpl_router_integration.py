@@ -118,7 +118,7 @@ class RPLRouterTests(unittest.TestCase):
             router.family_for_competition(
                 "Кубок России"
             ),
-            "legacy",
+            "RussianCup-Math-v1",
         )
 
 
