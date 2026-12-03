@@ -1,0 +1,16 @@
+[Unit]
+Description=Bubus forecast bingo notifications
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=botadmin
+WorkingDirectory=/home/botadmin/volodymyr_bot
+ExecStart=/usr/bin/flock -w 180 state/forecast_notifications.lock /usr/bin/python3 -B forecast_notifications.py watch --send
+TimeoutStartSec=6min
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/home/botadmin/volodymyr_bot/state
+PrivateTmp=true

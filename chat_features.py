@@ -56,12 +56,14 @@ def rows_between(db, chat, start, end):
     return [dict(r) for r in db.execute('SELECT * FROM chat_archive WHERE chat_id=? AND timestamp>=? AND timestamp<? ORDER BY timestamp,message_id', (chat,start.timestamp(),end.timestamp()))]
 
 
-def citation(row, chat):
+def citation(row, chat, italic=False):
     text = escape(row['text'][:230] + ('…' if len(row['text']) > 230 else ''))
     name = escape(row['speaker'][:60])
     link = ''
     if str(chat).startswith('-100') and row.get('message_id',0)>0:
         link = f' <a href="https://t.me/c/{str(chat)[4:]}/{row["message_id"]}">↗</a>'
+    if italic:
+        return f'<b>{name}</b>{link}\n<i>«{text}»</i>'
     return f'{name}: «{text}»{link}'
 
 
@@ -194,7 +196,7 @@ def memory(db,chat,today,corpus=ROOT/'data/examples.jsonl'):
                     candidates.append((d,dict(speaker='Бубус · из старого архива',text=text,message_id=0)))
     if not candidates:return None
     d,r=max(candidates,key=lambda item:(item[0],len(item[1]['text'])))
-    return HTMLMessage(f'📜 <b>В этот день · {d:%d.%m.%Y}</b>\n\nПрошло лет: {today.year-d.year}. Вот что осталось в архиве:\n\n{citation(r,chat)}\n\nБубус помнит. Интернет тоже.')
+    return HTMLMessage(f'📜 <b>В этот день · {d:%d.%m.%Y}</b>\n\nПрошло лет: {today.year-d.year}. Из архива чата:\n\n{citation(r,chat,italic=True)}\n\nБубус помнит. Интернет тоже.')
 
 
 def main():
