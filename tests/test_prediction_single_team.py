@@ -10,12 +10,12 @@ class SingleTeamTests(unittest.TestCase):
   self.now=datetime(2026,12,3,21,56,tzinfo=MOSCOW).timestamp()
   self.match=Match('s365:123','Чемпионат Англии','Тоттенхэм Хотспур','Фулхэм',self.now+3600,'scheduled','',None,None,'https://soccer365.ru/games/123/')
  def test_colloquial_request_and_aliases(self):
-  for name in ('Тоттенхем','Тоттенхэм'):
+  for name in ('Тоттенхем','Тоттенхэм','Тотенхем','Тотенхэм'):
    req=p.request('бубус го прогноз на '+name,now=self.now)
    self.assertEqual(req['filter'].casefold(),name.casefold())
    self.assertEqual(select_matches([self.match],req['filter']),[self.match])
  def test_new_team_does_not_inherit_previous_pair(self):
-  req=p.request('бубус го прогноз на тоттенхем сегодня',context=dict(day='2026-12-02',filter='Рубин Зенит',match_id=None),now=self.now)
+  req=p.request('бубус го прогноз на тотенхем сегодня',context=dict(day='2026-12-02',filter='Рубин Зенит',match_id=None),now=self.now)
   self.assertNotIn('Зенит',req['filter']);self.assertTrue(req['explicit_day'])
  def test_whole_word_cleanup(self):
   req=p.request('бубус прогноз на Гоу Эхед Иглз',now=self.now)

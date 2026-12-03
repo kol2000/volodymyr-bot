@@ -615,7 +615,8 @@ def select_matches(matches, query):
     # In particular, "на матч кубка" must match FNK's "Кубок России".
     def search_words(value):
         forms = {'кубка': 'кубок', 'кубке': 'кубок', 'кубку': 'кубок',
-                 'кубком': 'кубок', 'тоттенхем': 'тоттенхэм'}
+                 'кубком': 'кубок', 'тоттенхем': 'тоттенхэм',
+                 'тотенхем': 'тоттенхэм', 'тотенхэм': 'тоттенхэм'}
         return [forms.get(word, word) for word in normalize(value).split()]
     for alias,team in {'мю':'манчестер юнайтед','манчестер юнайтед':'манчестер юнайтед','шахта':'шахтер'}.items():
         query=re.sub(r'(?<!\w)'+re.escape(alias)+r'(?!\w)',team,query,flags=re.I)
