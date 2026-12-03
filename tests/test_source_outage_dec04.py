@@ -46,6 +46,20 @@ class SourceOutageTests(unittest.TestCase):
  def test_plain_error_not_a_captcha_pause(self):
   with tempfile.TemporaryDirectory() as tmp,patch.object(gate,'FILE',Path(tmp)/'pause.json'):
    self.assertIsNone(gate.remember({}));self.assertFalse(gate.FILE.exists())
+ def test_pause_is_explicit_in_health_even_when_no_service_failed(self):
+  import health_monitor as h
+  import time
+  def command(*args):
+   if 'ExecMainExitTimestampMonotonic' in args:return str(int(time.monotonic()*1e6))
+   if 'Result' in args:return 'success'
+   return ''
+  with tempfile.TemporaryDirectory() as tmp,patch.object(gate,'FILE',Path(tmp)/'pause.json'),patch.object(h,'unit',return_value='active'),patch.object(h,'command',side_effect=command):
+   gate.remember({'X-Captcha':'required','Retry-After':'3600'})
+   value=h.forecasts()
+   self.assertEqual(value['status'],'warn');self.assertIn('Soccer365 требует капчу',value['detail'])
+   self.assertIn('Полнота данных не подтверждена',value['detail'])
+   gate.FILE.unlink()
+   self.assertEqual(h.forecasts()['status'],'ok')
 
 class TottenhamAlbumTests(unittest.TestCase):
  def test_abbreviated_az_names_and_no_wrong_opponent(self):

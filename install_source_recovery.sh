@@ -10,15 +10,15 @@ install -d -m 0755 "$target"
 if [ -f "$target/20-source-retry.conf" ]; then cp -p "$target/20-source-retry.conf" "$backup/"; fi
 cat > "$target/20-source-retry.conf" <<'EOF'
 [Unit]
-StartLimitIntervalSec=14400
+StartLimitIntervalSec=300
 StartLimitBurst=3
 [Service]
-Restart=on-failure
-RestartSec=3600
+Restart=no
+ExecCondition=/usr/bin/python3 -B /home/botadmin/volodymyr_bot/soccer365_cooldown.py --ready
 EOF
 systemctl daemon-reload
 systemctl restart volodymyr-bot
 # Failure remains visible until a real successful run. No reset-failed or fake success.
 systemctl start --no-block bubus-v8-batch.service
 systemctl is-active volodymyr-bot
-echo 'Batch scheduled: up to three attempts per four hours; source Retry-After is respected.'
+echo 'Existing half-hour timer retained. Source pause skips execution; health still reports incomplete data.'

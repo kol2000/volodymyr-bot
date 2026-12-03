@@ -164,7 +164,10 @@ def sources_and_coverage():
                         lambda row:soccer.broadcast(soccer.fetch(row['url']),row))
                 except Exception as error:
                     out['Полнота прогнозов']=result('error',type(error).__name__+' при проверке журнала прогнозов')
-        except Exception as error:out[name]=result('error',type(error).__name__+': '+str(error)[:200])
+        except Exception as error:
+            from soccer365_cooldown import detail as source_pause
+            pause=source_pause() if name=='Soccer365' else ''
+            out[name]=result('warn' if pause else 'error',pause or type(error).__name__+': '+str(error)[:200])
     out['Сеть/VPN']=result('ok' if reachable==2 else 'warn','HTTP-доступ к источникам: '+str(reachable)+'/2. VPN на ВМ не управляется; удалённый туннель не перезапускается')
     return out
 
@@ -192,7 +195,10 @@ def forecasts():
     good=not missing and status=='success' and age<3*3600
     failed=command('systemctl','list-units','--state=failed','--no-legend','--plain').splitlines()
     legacy=[line.split()[0] for line in failed if line.startswith('bubus-') and 'forecast-cycle' not in line]
-    return result('warn' if not good or legacy else 'ok',f'Неактивные таймеры: {len(missing)}; цикл {status}, {int(age/60)} мин назад; упавшие службы: {len(legacy)}; {', '.join(legacy) or 'нет'}')
+    from soccer365_cooldown import detail as source_pause
+    pause=source_pause()
+    summary=f'Неактивные таймеры: {len(missing)}; цикл {status}, {int(age/60)} мин назад; упавшие службы: {len(legacy)}; {", ".join(legacy) or "нет"}'
+    return result('warn' if not good or legacy or pause else 'ok',summary+('; '+pause if pause else ''))
 
 
 def backup():

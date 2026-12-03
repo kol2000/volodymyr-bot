@@ -5,13 +5,25 @@ from email.utils import parsedate_to_datetime
 from live_football import FootballError
 FILE=Path(__file__).resolve().parent/'state/soccer365_cooldown.json'
 
-def check():
+def pause():
  try:data=json.loads(FILE.read_text(encoding='utf-8'))
- except (OSError,ValueError):return
- if not isinstance(data,dict) or type(data.get('until')) not in (int,float) or not math.isfinite(data['until']):return
- if time.time()<data.get('until',0):
-  reason='captcha_required' if data.get('reason')=='captcha_required' else 'retry_after'
-  raise FootballError('soccer365_'+reason+'_cooldown')
+ except (OSError,ValueError):return None
+ if not isinstance(data,dict) or type(data.get('until')) not in (int,float) or not math.isfinite(data['until']):return None
+ if time.time()>=data['until']:return None
+ return dict(until=data['until'],reason='captcha_required' if data.get('reason')=='captcha_required' else 'retry_after')
+
+def check():
+ data=pause()
+ if data:raise FootballError('soccer365_'+data['reason']+'_cooldown')
+
+def detail():
+ from datetime import datetime
+ from live_football import MOSCOW
+ data=pause()
+ if not data:return ''
+ reason='требует капчу' if data['reason']=='captcha_required' else 'запросил паузу'
+ stamp=datetime.fromtimestamp(data['until'],MOSCOW).strftime('%d.%m %H:%M МСК')
+ return 'Soccer365 '+reason+'; запросы приостановлены до '+stamp+'. Полнота данных не подтверждена'
 
 def remember(headers):
  captcha=headers.get('X-Captcha','').lower()=='required'
@@ -32,3 +44,10 @@ def remember(headers):
  finally:
   if name and os.path.exists(name):os.unlink(name)
  return data['reason']
+
+if __name__=='__main__':
+ import sys
+ if sys.argv[1:]!=['--ready']:raise SystemExit('Use --ready')
+ message=detail()
+ if message:print(message)
+ raise SystemExit(1 if message else 0)
