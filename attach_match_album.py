@@ -63,10 +63,11 @@ def confirm_caption(text, home, away, score):
                'эльферсберг': ('Elvesburq','Elversberg'),
                'боруссия д': ('Borussiya Dortmund','Borussia Dortmund')}
     from football_club_names import aliases as club_aliases
+    from goal_channel_names import aliases as channel_aliases
     normalized = norm(text)
     positions = []
     for team in (home, away):
-        choices = (team, *aliases.get(team.lower(), ()), *ALIASES.get(team.lower(), ()), *club_aliases(team,norm))
+        choices = (team, *aliases.get(team.lower(), ()), *ALIASES.get(team.lower(), ()), *club_aliases(team,norm), *channel_aliases(team))
         if team.lower() == 'париж':
             choices = tuple(a for a in choices if norm(a) == norm(team))
         found = [m.start() for a in choices if (m := re.search(r'(?<!\w)' + re.escape(norm(a)) + r'(?!\w)', normalized))]
@@ -140,11 +141,39 @@ def join_videos(paths, output, ffmpeg):
 
 def refresh_match(selection):
     from soccer365_football import valid_url, fetch, broadcast
+    from live_football import FootballError
     if selection.get('source') == 'Soccer365' or selection.get('id','').startswith('s365:'):
         if not valid_url(selection['url']):
             raise AttachError('Некорректный источник Soccer365.')
-        return broadcast(fetch(selection['url']), selection)
+        try:return broadcast(fetch(selection['url']), selection)
+        except FootballError as error:
+            if not str(error).startswith(('soccer365_unavailable','soccer365_http_','soccer365_captcha_required','soccer365_retry_after')):raise
+            return retained_final(selection)
     return parse_broadcast(fetch_html(selection['url']), selection)
+
+
+def retained_final(selection, path=None, now=None):
+    """Use an already published final, never infer completion from an old live score."""
+    from live_football import Match
+    from dataclasses import fields
+    now=time.time() if now is None else now
+    path=STATE/'bot.sqlite3' if path is None else path
+    day=datetime.fromtimestamp(selection['kickoff'],MOSCOW).date()
+    selected,posts,_=read_history(path,day)
+    rows=[r for r in selected if r['id']==selection['id']]
+    if len(rows)!=1:raise AttachError('Нет единственного сохранённого финала.')
+    row=rows[0]
+    if any(row.get(k)!=selection.get(k) for k in ('home','away','kickoff','home_score','away_score')):
+        raise AttachError('Сохранённый итог изменился.')
+    if (row.get('status')!='finished' or not 0<=now-row.get('checked',0)<=6*3600
+            or any(type(row.get(k)) is not int for k in ('home_score','away_score'))):
+        raise AttachError('Нет свежего подтверждённого финала.')
+    header=f"{row['home']} — {row['away']} · {row['home_score']}:{row['away_score']}"
+    if not any(final_card(body) and header in body and row['kickoff']+75*60<=stamp<=now
+               and 0<=now-stamp<=6*3600 for _,stamp,body in posts):
+        raise AttachError('Нет опубликованного подтверждения финала.')
+    print('Источник временно недоступен: использован сохранённый и опубликованный финал '+row['id'],flush=True)
+    return Match(**{f.name:row[f.name] for f in fields(Match) if f.name in row})
 
 
 def final_card(body):

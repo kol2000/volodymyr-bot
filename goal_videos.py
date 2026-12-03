@@ -346,7 +346,8 @@ def named(text, name):
                 if any(v!=value and ' '+v+' ' in ' '+value+' ' for v in own):
                     covered=re.sub(r'(?<!\w)'+re.escape(value)+r'(?!\w)',' ',covered)
         return any(' '+v+' ' in ' '+covered+' ' for v in own)
-    variants = (name, *ALIASES.get(name.casefold(), ()))
+    from goal_channel_names import aliases as channel_aliases
+    variants = (name, *ALIASES.get(name.casefold(), ()), *channel_aliases(name))
     normalized = {norm(v) for v in variants} | set(club_aliases(name, norm))
     return any(' ' + v + ' ' in ' ' + text + ' ' for v in normalized if len(v) >= 3)
 

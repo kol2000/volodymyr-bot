@@ -4,6 +4,7 @@ import re
 import threading
 import time
 import urllib.request
+import urllib.error
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, replace
 from datetime import datetime
@@ -60,6 +61,8 @@ def valid_url(url):
 
 def fetch(url):
  if url!=BASE+'/online/' and not re.fullmatch(re.escape(BASE)+r'/online/&date=20\d{2}-\d{2}-\d{2}',url) and not valid_url(url):raise FootballError('soccer365_invalid_url')
+ from soccer365_cooldown import check,remember
+ check()
  try:
   req=urllib.request.Request(url,headers={'User-Agent':'Mozilla/5.0','Cache-Control':'no-cache'})
   with urllib.request.urlopen(req,timeout=12) as r:
@@ -69,6 +72,10 @@ def fetch(url):
    raw=r.read(3000001)
    if len(raw)>3000000:raise FootballError('soccer365_page_size')
    return raw.decode('utf-8')
+ except urllib.error.HTTPError as error:
+  try:reason=remember(error.headers or {})
+  finally:error.close()
+  raise FootballError('soccer365_'+(reason or ('http_'+str(error.code)))) from None
  except (OSError,UnicodeError):raise FootballError('soccer365_unavailable') from None
 
 def listing(html, include_regions=False):
@@ -179,11 +186,20 @@ class SupplementedScoreboard:
   # Separate read-only calendar lookup: never change the live monitoring selection.
   from live_football import select_matches
   url=BASE+'/online/&date='+day.isoformat()
-  rows=listing(self.fetch(url), include_regions=True)
+  errors=[]
+  try:rows=listing(self.fetch(url), include_regions=True)
+  except FootballError as error:rows=[];errors.append(str(error))
   candidates=[r for r in rows if select_matches([Match(r['id'],r['competition'],r['home'],r['away'],0,'scheduled','',None,None,r['url'])],query)]
-  def load(row):return broadcast(self.fetch(row['url']),row)
+  def load(row):
+   try:return broadcast(self.fetch(row['url']),row)
+   except FootballError:return None
   with ThreadPoolExecutor(max_workers=4) as pool:matches=list(pool.map(load,candidates))
-  return [m for m in matches if datetime.fromtimestamp(m.kickoff,MOSCOW).date()==day]
+  matches=[m for m in matches if m and datetime.fromtimestamp(m.kickoff,MOSCOW).date()==day]
+  if not matches and hasattr(self.primary,'prediction_matches'):
+   try:matches=self.primary.prediction_matches(day,query)
+   except FootballError as error:errors.append(str(error))
+  if not matches and errors:raise FootballError('; '.join(sorted(set(errors))))
+  return matches
 
  def day(self,day):
   with self.lock:

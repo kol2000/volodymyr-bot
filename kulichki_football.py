@@ -380,6 +380,37 @@ class KulichkiScoreboard:
                 except (ValueError, TypeError, KeyError):
                     continue
 
+    def prediction_matches(self, day, query=''):
+        """Fresh read-only lookup; never change live selection or final-state cache."""
+        from live_football import select_matches
+        rows = fetch_daily_selection(self.fetch, day)
+        result = []
+        errors = []
+        for row in rows:
+            candidate = Match(row['id'], row['competition'], row['home'], row['away'],
+                              0, 'scheduled', '', None, None, row['url'])
+            if not select_matches([candidate], query):
+                continue
+            try:
+                match = replace(parse_broadcast(self.fetch(row['url'] + '?_=' + str(time.time_ns())), row),
+                                checked=self.clock())
+                # FNK uses the domestic shorthand; the strict model router uses
+                # the provider-independent league name. Do not select legacy math.
+                if re.fullmatch(r'Премьер-лига(?:,\s*\d+-й тур\.?)?',match.competition):
+                    match=replace(match,competition='Премьер-лига России')
+                heading=match.competition.split(',',1)[0].strip()
+                if heading in ('Чемпионат Англии','Чемпионат Испании','Чемпионат Италии','Чемпионат Германии','Чемпионат Франции'):
+                    match=replace(match,competition=heading)
+                elif heading=='Лига чемпионов' or heading.startswith('Лига чемпионов.'):
+                    match=replace(match,competition='Лига чемпионов УЕФА')
+                if datetime.fromtimestamp(match.kickoff, MOSCOW).date() == day:
+                    result.append(match)
+            except FootballError as error:
+                errors.append(str(error))
+        if errors and not result:
+            raise FootballError('; '.join(sorted(set(errors))))
+        return result
+
     def day(self, day):
         with self.lock:
             now = self.clock()
