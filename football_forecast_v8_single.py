@@ -35,7 +35,7 @@ class V8Unavailable(Exception):
 RESULT_GRACE_SECONDS = 6 * 3600
 
 
-def recent_pending_result(row, now):
+def recent_pending_result(row, now, max_age=RESULT_GRACE_SECONDS):
     """Temporarily tolerate a recently started unresolved fixture."""
 
     if row.get("state_status") != "STATE_UNAVAILABLE":
@@ -72,7 +72,24 @@ def recent_pending_result(row, now):
 
     elapsed = (now - kickoff).total_seconds()
 
-    return 0 <= elapsed < RESULT_GRACE_SECONDS
+    return 0 <= elapsed < max_age
+
+
+def training_cutoff(info, now):
+    """Use a complete earlier day for a bounded provider delay, never fill scores."""
+    as_of = now.astimezone(MOSCOW).date()
+    if single_match_ready(info, now):
+        return as_of
+    if (info['status'] != 'BLOCKED' or info['quarantined'] or info['undated']
+            or not info['unresolved']):
+        raise V8Unavailable('League history has unresolved integrity issues')
+    if not all(recent_pending_result(row, now, max_age=48*3600)
+               for row in info['unresolved']):
+        raise V8Unavailable('League results missing beyond bounded delay or invalid')
+    cutoff = min(date.fromisoformat(row['date']) for row in info['unresolved'])
+    if not cutoff < as_of:
+        raise V8Unavailable('Invalid complete-day cutoff')
+    return cutoff
 
 
 def single_match_ready(info, now=None):
@@ -209,10 +226,7 @@ def calculate_match(match, now=None):
 
     info = readiness_report["leagues"][league]
 
-    if not single_match_ready(info, now=now):
-        raise V8Unavailable(
-            f"League blocked: {league}"
-        )
+    history_before = training_cutoff(info, now)
 
     # ---------------------------------------
     # 4. Load validated snapshot
@@ -285,7 +299,7 @@ def calculate_match(match, now=None):
 
     past = [
         m for m in combined
-        if m.day < as_of
+        if m.day < history_before
     ]
 
     if not past:
@@ -295,7 +309,7 @@ def calculate_match(match, now=None):
 
     ratings = engine.rating_before(
         combined,
-        as_of,
+        history_before,
     )
 
     fixture = {
@@ -382,7 +396,9 @@ def calculate_match(match, now=None):
         "kickoff": match.kickoff,
         "created_utc": now.isoformat(),
         "snapshot_id": season["snapshot_id"],
-        "training_before": as_of.isoformat(),
+        "training_before": history_before.isoformat(),
+        "data_delay_days": (as_of - history_before).days,
+        "pending_results": len(info['unresolved']) if history_before < as_of else 0,
         "history_count": len(past),
         "probabilities": {
             "home": probs[0],

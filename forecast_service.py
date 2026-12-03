@@ -231,6 +231,8 @@ def build_v8(service, match):
         over=value["over"],
         btts=value["btts"],
         message=value["message"],
+        data_delay_days=value.get("data_delay_days", 0),
+        pending_results=value.get("pending_results", 0),
         evidence=[dict(
             snapshot_id=value["snapshot_id"],
             calendar_match_id=value["calendar_match_id"],
@@ -453,10 +455,15 @@ def render(record):
         )
 
     if record["method"] == "v8_ensemble":
+        delay = ''
+        if record.get('data_delay_days'):
+            delay = ('\n\n<i>Источник задерживает результаты. Расчёт по полной истории до '
+                     + escape(record['training_before']) + ' (не включая эту дату).</i>')
         return bubus_spelling(HTMLMessage(
             escape(record["message"])
             + "\n\n"
             + "Экспериментальная математическая модель V8."
+            + delay
         ))
 
     h,a=record['home'],record['away'];s=record['score'];p=record['probabilities']
