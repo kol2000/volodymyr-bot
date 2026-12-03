@@ -3,6 +3,10 @@
 import csv
 import re
 import urllib.request
+import urllib.error
+import ssl
+import time
+import logging
 
 from pathlib import Path
 from datetime import datetime
@@ -75,17 +79,29 @@ def fetch():
         }
     )
 
-    with urllib.request.urlopen(
-        request,
-        timeout=25
-    ) as response:
-
-        if response.status != 200:
-            raise RuntimeError(
-                f"HTTP {response.status}"
-            )
-
-        raw = response.read()
+    # Bounded recovery fits the updater's 90-second service budget for timeouts.
+    # Retry only transport failures; parsing/score conflicts remain hard errors.
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(request, timeout=15) as response:
+                if response.status != 200:
+                    raise urllib.error.HTTPError(URL, response.status, 'source status', response.headers, None)
+                raw = response.read()
+            if attempt:
+                logging.warning('RPL source recovered on attempt %s/3', attempt + 1)
+            break
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
+            reason = getattr(error, 'reason', error)
+            retryable = not isinstance(reason, ssl.SSLCertVerificationError)
+            if isinstance(error, urllib.error.HTTPError):
+                retryable = error.code in (408, 429, 500, 502, 503, 504)
+                error.close()
+            if not retryable or attempt == 2:
+                raise
+            delay = (3, 6)[attempt]
+            logging.warning('RPL source temporary failure (%s); retry %s/3 in %ss',
+                            type(error).__name__, attempt + 2, delay)
+            time.sleep(delay)
 
     parser = TextParser()
     parser.feed(
