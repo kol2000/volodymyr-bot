@@ -6,19 +6,36 @@ Russian Cup archives use the no-extra-time format introduced in 2022/23.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 import hashlib
 import html
 import json
 from pathlib import Path
 import re
 import urllib.request
+import urllib.error
+from urllib.parse import urlsplit
+import threading
+import time
 
 ROOT = Path(__file__).resolve().parent / 'state/football_expansion/specialized_v1'
 NATIONAL_LEAGUES = ('uefa.nations', 'uefa.euro', 'uefa.euroq', 'fifa.world',
                     'fifa.worldq.uefa', 'fifa.worldq.conmebol', 'fifa.worldq.concacaf',
                     'fifa.worldq.afc', 'fifa.worldq.caf', 'fifa.friendly',
                     'conmebol.america', 'concacaf.gold', 'caf.nations', 'afc.asian.cup')
+CUP_LOCK = threading.Lock()
+CUP_LAST_REQUEST = 0.0
+
+
+def open_source(request):
+    """Pace public cup pages; do not hammer old reports on every daily refresh."""
+    global CUP_LAST_REQUEST
+    if urlsplit(request.full_url).hostname != 'football.kulichki.net':
+        return urllib.request.urlopen(request,timeout=30)
+    with CUP_LOCK:
+        time.sleep(max(0,1.0-(time.monotonic()-CUP_LAST_REQUEST)))
+        CUP_LAST_REQUEST=time.monotonic()
+        return urllib.request.urlopen(request,timeout=30)
 
 
 def encoded(value):
@@ -36,16 +53,35 @@ def immutable(path, raw):
 
 
 def fetch(url, root=ROOT):
-    if not (url.startswith('https://site.api.espn.com/apis/site/v2/sports/soccer/')
+    espn = re.fullmatch(r'https://site\.api\.espn\.com/apis/site/v2/sports/soccer/([a-z.]+)/scoreboard\?dates=\d{4}&limit=1000', url)
+    if not (espn
             or re.fullmatch(r'https://football\.kulichki\.net/ruscup/20\d\d/(?:matches/[\w.-]+)?', url)):
         raise ValueError('Source outside allowlist')
-    with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'Bubus-research/1.0'}), timeout=30) as r:
-        raw = r.read(12_000_001)
-    if len(raw) > 12_000_000:
-        raise ValueError('Source too large')
+    candidates = [url]
+    if espn:
+        candidates.append(url.replace('https://site.api.espn.com/', 'https://site.web.api.espn.com/', 1))
+    for index, candidate in enumerate(candidates):
+        try:
+            with open_source(urllib.request.Request(candidate, headers={'User-Agent': 'Bubus-research/1.0'})) as r:
+                final = urlsplit(r.geturl())
+                if final.scheme != 'https' or final.hostname != urlsplit(candidate).hostname:
+                    raise ValueError('Unexpected source redirect')
+                raw = r.read(12_000_001)
+        except (urllib.error.URLError, TimeoutError) as error:
+            retry = not isinstance(error, urllib.error.HTTPError) or error.code in (403,429,500,502,503,504)
+            if index+1 == len(candidates) or not retry:raise
+            continue
+        if len(raw) > 12_000_000:
+            raise ValueError('Source too large')
+        if espn:
+            document = json.loads(raw)
+            if (not isinstance(document,dict) or not isinstance(document.get('events'),list)
+                    or not any(row.get('slug') == espn[1] for row in document.get('leagues',[]))):
+                raise ValueError('ESPN competition/schema mismatch')
+        break
     digest = hashlib.sha256(raw).hexdigest()
     immutable(root / 'raw' / digest, raw)
-    return raw, dict(url=url, sha256=digest, checked=datetime.now(timezone.utc).isoformat())
+    return raw, dict(url=url, fetched_url=candidate, sha256=digest, checked=datetime.now(timezone.utc).isoformat())
 
 
 def espn_rows(data, family, source):
@@ -115,7 +151,30 @@ def cup_report_row(text, source):
         source=source, source_id=source['url'], score_basis='russian_cup_no_extra_time_2022_onward')]
 
 
-def collect(root=ROOT, start=2018, end=None):
+def cached_cup_history(root, now=None):
+    """Reparse hash-verified completed archives; preserve their original checked time."""
+    pointer=root/'latest'
+    if not pointer.exists():return {}
+    key=pointer.read_text(encoding='ascii').strip()
+    if not re.fullmatch('[a-f0-9]{64}',key):raise ValueError('Invalid previous pointer')
+    raw=(root/'snapshots'/(key+'.json')).read_bytes()
+    if hashlib.sha256(raw).hexdigest()!=key:raise ValueError('Previous snapshot checksum mismatch')
+    cutoff=((now or datetime.now(timezone.utc))-timedelta(days=7)).date().isoformat()
+    result={}
+    for row in json.loads(raw)['rows']:
+        if row['family']!='CUP' or row['date']>=cutoff:continue
+        source=row['source'];digest=source.get('sha256','')
+        if not re.fullmatch('[a-f0-9]{64}',digest):raise ValueError('Invalid archived source hash')
+        body=(root/'raw'/digest).read_bytes()
+        if hashlib.sha256(body).hexdigest()!=digest:raise ValueError('Archived source checksum mismatch')
+        parsed=cup_report_row(body.decode('cp1251'),source)
+        if parsed!=[row]:raise ValueError('Archived cup result differs from source')
+        result[source['url']]=parsed
+    return result
+
+
+def collect(root=ROOT, start=2018, end=None, refresh_archives=False):
+    cached={} if refresh_archives else cached_cup_history(root)
     end = end or datetime.now(timezone.utc).year
     tasks = [('UEL', f'https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.europa/scoreboard?dates={y}&limit=1000')
              for y in range(start, end + 1)]
@@ -144,6 +203,7 @@ def collect(root=ROOT, start=2018, end=None):
     urls = sorted({r['report_url'] for r in rows if 'report_url' in r})
     rows = [r for r in rows if 'report_url' not in r]
     def report(url):
+        if url in cached:return cached[url],None
         try:
             raw, source = fetch(url, root)
             return cup_report_row(raw.decode('cp1251'), source), None
@@ -173,6 +233,7 @@ def collect(root=ROOT, start=2018, end=None):
             if sum(r['family']==family for r in rows) < .95*sum(r['family']==family for r in old['rows']):
                 raise ValueError('Source coverage regression: '+family)
     bundle = dict(version=1, checked=datetime.now(timezone.utc).isoformat(), rows=rows, errors=errors,
+                  reused_cup_archives=sum(url in cached for url in urls),
                   coverage='ESPN full-time only; Russian Cup explicitly dated reports; no claim of exhaustive history')
     raw = encoded(bundle); digest = hashlib.sha256(raw).hexdigest()
     immutable(root / 'snapshots' / (digest + '.json'), raw)
@@ -186,5 +247,6 @@ def collect(root=ROOT, start=2018, end=None):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', type=Path, default=ROOT)
+    parser.add_argument('--refresh-archives',action='store_true',help='Re-fetch historical cup reports instead of verified local archives')
     args = parser.parse_args()
-    collect(args.root)
+    collect(args.root,refresh_archives=args.refresh_archives)
