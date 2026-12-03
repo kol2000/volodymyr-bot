@@ -8,6 +8,42 @@ No network, database, or Telegram operations.
 """
 
 from datetime import date
+from html import escape
+
+
+def render_record(record):
+    """HTML presentation of stored V8 values; never recalculate a forecast."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    home, away = escape(record['home']), escape(record['away'])
+    probabilities = record['probabilities']
+    best = max(probabilities)
+    leaders = [i for i, value in enumerate(probabilities) if abs(value-best) < 1e-12]
+    names = ('победа '+home, 'ничья', 'победа '+away)
+    outcome = names[leaders[0]] if len(leaders) == 1 else 'равные шансы: '+' / '.join(names[i] for i in leaders)
+    score = record['score']
+    goals = record['expected_goals']
+    total = goals['home'] + goals['away']
+    lines = [f'⚽ <b>Прогноз: {home} — {away}</b>',
+        escape(record['competition']),
+        datetime.fromtimestamp(record['kickoff'],ZoneInfo('Europe/Moscow')).strftime('%d.%m.%Y · %H:%M МСК'), '',
+        f'Вероятный исход: <b>{outcome}</b> — <b>{pct(best)}</b>',
+        f'Вероятный счёт: <b>{score[0]}:{score[1]}</b>', '',
+        '<b>📊 Вероятности исходов</b>',
+        f'П1 — <b>{pct(probabilities[0])}</b> · Х — <b>{pct(probabilities[1])}</b> · П2 — <b>{pct(probabilities[2])}</b>', '',
+        '<b>🥅 Ожидаемые голы</b>',
+        f'{home}: <b>{number(goals["home"])}</b> · {away}: <b>{number(goals["away"])}</b>',
+        f'Всего: <b>{number(total)}</b>', '', '<b>📈 Тоталы</b>']
+    for threshold in (1.5,2.5,3.5,4.5):
+        value = record['over'].get(str(threshold),record['over'].get(threshold))
+        if value is not None:
+            lines.append(f'ТБ {threshold:.1f} — <b>{pct(value)}</b> · ТМ {threshold:.1f} — <b>{pct(1-value)}</b>')
+    lines += ['',f'Обе забьют: <b>{pct(record["btts"])}</b>']
+    footer = '⚠️ Исследовательский прогноз. Время начала матча не подтверждено. Экспериментальная математическая модель V8.'
+    if record.get('data_delay_days'):
+        footer += ' Источник задерживает результаты. Расчёт по полной истории до '+escape(record['training_before'])+' (не включая эту дату).'
+    lines += ['', '<i>'+footer+'</i>']
+    return '\n'.join(lines)
 
 
 LEAGUE_NAMES = {

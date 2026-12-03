@@ -455,16 +455,8 @@ def render(record):
         )
 
     if record["method"] == "v8_ensemble":
-        delay = ''
-        if record.get('data_delay_days'):
-            delay = ('\n\n<i>Источник задерживает результаты. Расчёт по полной истории до '
-                     + escape(record['training_before']) + ' (не включая эту дату).</i>')
-        return bubus_spelling(HTMLMessage(
-            escape(record["message"])
-            + "\n\n"
-            + "Экспериментальная математическая модель V8."
-            + delay
-        ))
+        from football_forecast_formatter_v1 import render_record
+        return bubus_spelling(HTMLMessage(render_record(record)))
 
     h,a=record['home'],record['away'];s=record['score'];p=record['probabilities']
     outcome=max(range(3),key=lambda i:p[i]) if p else (0 if s[0]>s[1] else 2 if s[0]<s[1] else 1)

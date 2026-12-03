@@ -70,7 +70,8 @@ class DelayedResultsTests(unittest.TestCase):
     def test_delay_disclosed_without_changing_old_render(self):
         record=dict(method='v8_ensemble',message='Forecast',training_before='2026-12-01',
             schema=service.VERSION,market='90_minutes_1x2',score=[2,1],
-            probabilities=[.5,.3,.2],created=1,kickoff=2,production_eligible=False)
+            probabilities=[.5,.3,.2],created=1,kickoff=2,production_eligible=False,
+            home='Home',away='Away',competition='League',expected_goals={'home':1.5,'away':1},over={},btts=.5)
         self.assertNotIn('задерживает',service.render(record))
         result=service.render(dict(record,data_delay_days=1))
         self.assertIn('<i>',result)
