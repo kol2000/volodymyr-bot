@@ -1,0 +1,21 @@
+[Unit]
+Description=Bubus public Pinnacle soccer line (read-only)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=botadmin
+WorkingDirectory=/home/botadmin/volodymyr_bot
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/flock -n /home/botadmin/volodymyr_bot/state/pinnacle.lock /home/botadmin/volodymyr_bot/state/pinnacle-venv/bin/python -B /home/botadmin/volodymyr_bot/pinnacle_collector.py --write
+TimeoutStartSec=8min
+KillMode=control-group
+Nice=10
+UMask=0077
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/home/botadmin/volodymyr_bot/state/pinnacle
+ReadWritePaths=/home/botadmin/volodymyr_bot/state/pinnacle.lock
+

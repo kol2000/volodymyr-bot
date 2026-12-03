@@ -1,0 +1,12 @@
+[Unit]
+Description=Refresh Bubus Pinnacle line every five minutes
+
+[Timer]
+OnBootSec=1min
+OnUnitInactiveSec=5min
+AccuracySec=15s
+Unit=bubus-pinnacle.service
+
+[Install]
+WantedBy=timers.target
+
