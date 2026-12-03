@@ -73,7 +73,7 @@ class ExpansionTests(unittest.TestCase):
 
     def test_build_route_render_and_journal_all_three(self):
         now=datetime(2026,12,2,tzinfo=timezone.utc)
-        with TemporaryDirectory() as temp:
+        with TemporaryDirectory() as temp, patch('forecast_service.time.time',return_value=now.timestamp()):
             root=Path(temp);self.bundle(root,now)
             for competition, family in [('Лига Европы УЕФА','UEL-Math-v1'),('Кубок России','RussianCup-Math-v1'),('Лига наций УЕФА','National-Math-v1')]:
                 match=self.match(competition,now)

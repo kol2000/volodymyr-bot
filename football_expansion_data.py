@@ -135,7 +135,7 @@ def collect(root=ROOT, start=2018, end=None):
                 rows = espn_rows(json.loads(raw), family, source)
             return rows, None
         except (OSError, ValueError, KeyError) as e:
-            return [], dict(url=url, error=type(e).__name__)
+            return [], dict(url=url, error=type(e).__name__, http_status=getattr(e,'code',None))
     rows, errors = [], []
     with ThreadPoolExecutor(max_workers=4) as pool:
         for found, error in pool.map(load, tasks):
@@ -148,7 +148,7 @@ def collect(root=ROOT, start=2018, end=None):
             raw, source = fetch(url, root)
             return cup_report_row(raw.decode('cp1251'), source), None
         except (OSError, ValueError, KeyError) as e:
-            return [], dict(url=url, error=type(e).__name__)
+            return [], dict(url=url, error=type(e).__name__, http_status=getattr(e,'code',None))
     with ThreadPoolExecutor(max_workers=4) as pool:
         for found, error in pool.map(report, urls):
             rows.extend(found)
@@ -161,7 +161,10 @@ def collect(root=ROOT, start=2018, end=None):
         unique[key] = row
     rows = sorted(unique.values(), key=lambda r: (r['date'], r['family'], r['source_id']))
     if any(sum(r['family'] == f for r in rows) < 100 for f in ('UEL', 'CUP', 'NATIONAL')):
-        raise ValueError('Insufficient competition coverage')
+        counts = {f:sum(r['family']==f for r in rows) for f in ('UEL','CUP','NATIONAL')}
+        statuses = sorted({e['http_status'] for e in errors if e.get('http_status') is not None})
+        raise ValueError(f'Insufficient competition coverage: counts={counts}; HTTP={statuses}; '
+                         f'failed_sources={len(errors)}; previous snapshot preserved')
     if (root/'latest').exists():
         old_key = (root/'latest').read_text(encoding='ascii').strip()
         if not re.fullmatch('[a-f0-9]{64}', old_key): raise ValueError('Invalid previous pointer')

@@ -5,9 +5,35 @@ from fact_check import FactError,fetch_public,public_url
 
 PAGE='<html><head><title>Статья</title></head><nav>лишнее</nav><article><p>'+('В статье описан запуск новой программы. '*12)+'</p></article></html>'
 class LinkTests(unittest.TestCase):
+    def test_goal_reaction_does_not_read_footer_url(self):
+        reply={'caption':'Гол 2:1', 'caption_entities':[{'type':'text_link','url':'https://football.kulichki.net/'}]}
+        for text in ('Пиздец траектория ебнутая','красивый гол','бубус ну что за удар','«прочитай» — это он сказал'):
+            self.assertIsNone(l.request(dict(text=text,reply_to_message=reply),True))
+        for text in ('перескажи публикацию','что по этой ссылке?','прочитай источник'):
+            self.assertEqual(l.request(dict(text=text,reply_to_message=reply),True)['kind'],'links')
+        self.assertEqual(l.request(dict(text='/read',reply_to_message=reply),True,'/read')['kind'],'links')
+
+    def test_reaction_does_not_continue_cached_article(self):
+        self.assertIsNone(l.request({'text':'бубус ты душнила'},True,context=[{'text':'old'}]))
+
+    def test_goal_reply_reaches_conversation_queue(self):
+        import test_bot
+        f=test_bot.BotTests();f.setUp()
+        try:
+            f.bind();f.bot.pending_requests.clear()
+            update=f.update('Пиздец траектория ебнутая',number=100)
+            update['message']['reply_to_message']={'message_id':90,'from':{'id':99,'is_bot':True},
+                'caption':'Счёт изменился. Барселона — Атлетико 2:1',
+                'caption_entities':[{'type':'text_link','url':'https://football.kulichki.net/'}]}
+            f.bot.handle(update)
+            self.assertTrue(f.bot.utility_jobs.empty())
+            job=f.bot.jobs.get_nowait()
+            self.assertEqual(job['text'],'Пиздец траектория ебнутая')
+        finally:f.tearDown()
+
     def test_routes_visible_hidden_reply(self):
         self.assertIsNone(l.request({'text':'https://example.org'},False))
-        self.assertEqual(l.request({'reply_to_message':{'entities':[{'type':'text_link','url':'https://example.org/a'}]}},True)['urls'],['https://example.org/a'])
+        self.assertEqual(l.request({'text':'перескажи','reply_to_message':{'entities':[{'type':'text_link','url':'https://example.org/a'}]}},True)['urls'],['https://example.org/a'])
         self.assertEqual(l.request({},False,'/read')['kind'],'fixed')
         self.assertIsNone(l.request({'text':'https://example.org'},True,'/football'))
         self.assertEqual(l.urls({'text':'см https://example.org/a_(b).'}),['https://example.org/a_(b)'])

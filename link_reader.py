@@ -37,9 +37,18 @@ def urls(message):
 
 def request(message,addressed,command='',context=None):
     if command not in ('','/bubus','/read') or not (addressed or command=='/read'):return None
-    links=urls(message) or urls(message.get('reply_to_message') or {})
+    text=message.get('text') or message.get('caption') or ''
+    # A source URL in a quoted goal/news post is not a request to read it.
+    visible=re.sub(r'«[^»]*»|"[^"]*"|`[^`]*`',' ',text)
+    read_intent=command=='/read' or bool(re.search(
+        r'\b(?:перескажи|прочитай|открой|разбери|резюмируй|суммируй)\b|'
+        r'\b(?:объясни|расскажи|что|шо|о\s+ч[её]м)\b.{0,60}\b(?:стать\w*|публикаци\w*|ссылк\w*|страниц\w*|материал\w*)\b',
+        visible,re.I))
+    links=urls(message)
+    if not links and read_intent:links=urls(message.get('reply_to_message') or {})
     if links:return dict(kind='links',urls=links[:2],extra=max(0,len(links)-2))
-    if context:return dict(kind='links',urls=[],documents=context)
+    if context and (read_intent or re.search(r'\?|\b(?:почему|зачем|смысл|подробнее|короче|поясни|объясни)\b',visible,re.I)):
+        return dict(kind='links',urls=[],documents=context)
     if command=='/read':return dict(kind='fixed',text='пришли /read со ссылкой или ответь этой командой на публикацию')
     return None
 
