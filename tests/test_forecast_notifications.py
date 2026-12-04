@@ -61,20 +61,30 @@ class NotificationTests(unittest.TestCase):
   f.initialize(self.root,self.now);self.result()
   with patch('builtins.print'):f.watch(self.root,now=self.now)
   self.assertFalse((self.root/'notifications/bingo').exists())
- def test_poll_throttles_and_keeps_failed_job(self):
-  f.initialize(self.root,self.now);calls=[]
-  def fetch(record):calls.append(record);raise f.FootballError('offline')
-  with patch('builtins.print'):
-   f.watch(self.root,now=self.now,fetcher=fetch)
-   f.watch(self.root,now=self.now+60,fetcher=fetch)
-   self.assertEqual(len(calls),1)
-   f.watch(self.root,now=self.now+121,fetcher=fetch)
-  self.assertEqual(len(calls),2)
+ def test_local_checks_never_fetch_or_settle_results(self):
+  f.initialize(self.root,self.now)
+  with patch('urllib.request.urlopen',side_effect=AssertionError('network forbidden')), \
+       patch('forecast_cycle.fetch_result',side_effect=AssertionError('fetch forbidden')), \
+       patch('forecast_service.settle',side_effect=AssertionError('settle forbidden')):
+   for seconds in (0,60,121):
+    self.assertEqual(f.watch(self.root,self.send,self.now+seconds),[])
+   self.result()
+   self.assertEqual(len(f.watch(self.root,self.send,self.now+180)),1)
+  self.assertFalse((self.root/'notifications/poll.json').exists())
+ def test_send_entrypoint_uses_only_local_results(self):
+  f.initialize(self.root,self.now);self.result()
+  with patch('sys.argv',['forecast_notifications.py','watch','--send','--folder',str(self.root)]), \
+       patch.object(f,'telegram_sender',return_value=(-100,self.send)), \
+       patch('forecast_cycle.fetch_result',side_effect=AssertionError('fetch forbidden')), \
+       patch('urllib.request.urlopen',side_effect=AssertionError('network forbidden')),patch('builtins.print'):
+   f.main()
+  self.assertEqual(len(self.calls),1)
  def test_ucl_stays_with_dual_source_verifier(self):
   f.initialize(self.root,self.now)
   r=dict(self.r,method='ucl_poisson_elo')
   with patch.object(f,'select',return_value=[r]):
-   f.watch(self.root,now=self.now,fetcher=lambda r:self.fail('UCL fetched'))
+   with patch('forecast_cycle.fetch_result',side_effect=AssertionError('UCL fetched')):
+    self.assertEqual(f.watch(self.root,now=self.now),[])
  def test_memory_quote_is_escaped_italic_and_separate(self):
   from chat_features import citation
   row=dict(speaker='User',text='<b>quote</b>',message_id=12)

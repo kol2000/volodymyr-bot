@@ -8,8 +8,8 @@ import sqlite3
 import time
 
 from common import HTMLMessage
-from live_football import MOSCOW,FootballError
-from forecast_service import JOURNAL,checksum,identity,fixture_identity,write_once,settle
+from live_football import MOSCOW
+from forecast_service import JOURNAL,checksum,identity,fixture_identity,write_once
 from forecast_report_selection import select
 from forecast_weekly import summarize,outcome,LABELS
 
@@ -66,22 +66,11 @@ def confirmed(folder,record):
     return result
 
 
-def watch(folder,sender=None,now=None,fetcher=None):
+def watch(folder,sender=None,now=None):
+    """Consume confirmed local results only; collection belongs to result workers."""
     folder=Path(folder);now=time.time() if now is None else now
     state=folder/'notifications';enabled=json.loads((state/'enabled.json').read_text())
     records=select(folder);sent=[]
-    # Poll fresh finished matches without waiting for the hourly forecast cycle.
-    # UCL remains exclusively managed by its UEFA+ESPN verifier.
-    if fetcher:
-        poll_path=state/'poll.json';poll=json.loads(poll_path.read_text()) if poll_path.exists() else {}
-        due=[r for r in records if r['method']!='ucl_poisson_elo' and now-86400*2<=r['kickoff']<=now-7200
-             and not (folder/'results'/(identity(r)+'.json')).exists() and now-poll.get(identity(r),0)>=120]
-        for r in sorted(due,key=lambda r:poll.get(identity(r),0))[:10]:
-            poll[identity(r)]=now
-            try:settle(r,fetcher(r),folder,now)
-            except (OSError,ValueError,RuntimeError,FootballError) as error:print('result_check_failed',identity(r),type(error).__name__)
-        state.mkdir(parents=True,exist_ok=True)
-        tmp=poll_path.with_suffix('.new');tmp.write_text(json.dumps(poll));tmp.replace(poll_path)
     for record in records:
         key=identity(record)
         if key in enabled['baseline'] or record['kickoff']<enabled['since']-86400:continue
@@ -117,8 +106,7 @@ def main():
     sender=None;chat='preview'
     if args.send:chat,sender=telegram_sender()
     if args.kind=='watch':
-        from forecast_cycle import fetch_result
-        print('bingo_sent',len(watch(args.folder,sender,fetcher=fetch_result if args.send else None)))
+        print('bingo_sent',len(watch(args.folder,sender)))
         return
     if args.send and now.hour<10:print('not_due');return
     start,end=daily_period(now);groups=summarize(args.folder,start,end)
