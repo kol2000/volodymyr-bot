@@ -2012,6 +2012,8 @@ class Bot:
         threading.Thread(target=self.worker, daemon=True).start()
         threading.Thread(target=self.utility_worker, daemon=True).start()
         threading.Thread(target=self.scheduler, daemon=True).start()
+        from football_daily import worker as football_daily_worker
+        threading.Thread(target=football_daily_worker, args=(self,), daemon=True).start()
         threading.Thread(target=self.football_worker, daemon=True).start()
         threading.Thread(target=self.football_post_worker, daemon=True).start()
         threading.Thread(target=self.goal_video_worker, daemon=True).start()

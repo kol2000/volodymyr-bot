@@ -55,6 +55,19 @@ def fetch_result(record):
     return soccer.broadcast(soccer.fetch(record['source_url']),dict(id=record['match_id'],home=record['home'],away=record['away'],competition=record['competition'],url=record['source_url']))
 
 
+def calendar_rows(day):
+    """Independent FNK fallback, with real IDs and fresh verified match pages."""
+    try:
+        return soccer.listing(soccer.fetch(soccer.BASE+'/online/&date='+day.isoformat()), include_regions=True)
+    except FootballError:
+        from kulichki_football import KulichkiScoreboard
+        matches = KulichkiScoreboard().prediction_matches(day)
+        if not matches:
+            raise FootballError('reserve_calendar_empty')
+        return [dict(id=m.id, home=m.home, away=m.away, competition=m.competition,
+                     url=m.url, verified_match=m) for m in matches]
+
+
 def run(days=3,limit=20,write=False,with_model=False,folder=JOURNAL):
     stats=Counter();now=time.time();today=datetime.fromtimestamp(now,MOSCOW).date();service=Predictions(None);model=configured_model() if with_model else None
     known_ids = set()
@@ -68,7 +81,7 @@ def run(days=3,limit=20,write=False,with_model=False,folder=JOURNAL):
     # A failed fixture/source must not block the other leagues.
     for offset in range(days):
         day=today+timedelta(days=offset)
-        try:rows=soccer.listing(soccer.fetch(soccer.BASE+'/online/&date='+day.isoformat()),include_regions=True)
+        try:rows=calendar_rows(day)
         except FootballError as e:stats['calendar_error']+=1;print(day,type(e).__name__);continue
         for row in rows:
             if not competition_kind(row['competition']):continue
@@ -80,7 +93,7 @@ def run(days=3,limit=20,write=False,with_model=False,folder=JOURNAL):
                 stats["existing"] += 1
                 continue
             try:
-                match=soccer.broadcast(soccer.fetch(row['url']),row)
+                match=row.get('verified_match') or soccer.broadcast(soccer.fetch(row['url']),row)
                 if match.status!='scheduled' or match.kickoff<=time.time()+300:stats['started_or_too_close']+=1;continue
                 family = family_for_competition(
                     match.competition

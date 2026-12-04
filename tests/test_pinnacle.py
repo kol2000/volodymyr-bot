@@ -98,7 +98,7 @@ class DecisionTests(unittest.TestCase):
    original=forecast_service.render(record)
    (Path(temp)/'enabled.json').write_text('{}')
    updated=forecast_service.render(record)
-   self.assertTrue(updated.startswith(original));self.assertIn('Матч лучше пропустить',updated)
+   self.assertEqual(updated,original);self.assertNotIn('Матч лучше пропустить',updated)
    self.assertEqual(record,before)
  def test_feature_switch_and_fail_closed(self):
   with tempfile.TemporaryDirectory() as temp,patch.object(bets,'STATE',Path(temp)):

@@ -384,6 +384,19 @@ class KulichkiScoreboard:
         """Fresh read-only lookup; never change live selection or final-state cache."""
         from live_football import select_matches
         rows = fetch_daily_selection(self.fetch, day)
+        # The homepage is an editorial subset. Upcoming fixtures are also listed
+        # in the dated broadcast calendar; never invent their kickoff or IDs.
+        try:
+            calendar = parse_calendar(self.fetch(BASE + '/trans/?_=' + str(time.time_ns())), day)
+        except FootballError:
+            calendar = []
+        by_id = {r['id']: r for r in rows}
+        for row in calendar:
+            old = by_id.get(row['id'])
+            if old and any(old[k] != row[k] for k in ('home', 'away', 'clock')):
+                raise FootballError('conflicting_calendar_match')
+            by_id.setdefault(row['id'], row)
+        rows = list(by_id.values())
         result = []
         errors = []
         for row in rows:

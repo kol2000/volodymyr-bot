@@ -380,8 +380,7 @@ def national_estimate(home, away, cutoff, db=None):
 
 
 def render(record):
-    from bet_recommendations import append
-    return append(record, _render(record))
+    return _render(record)
 
 
 def _render(record):
