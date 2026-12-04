@@ -2,7 +2,7 @@
 Description=Bubus chat memory schedule
 
 [Timer]
-OnCalendar=*-*-* 12:00:00 Europe/Moscow
+OnCalendar=*-*-* 19:00:00 Europe/Moscow
 Persistent=true
 AccuracySec=1min
 

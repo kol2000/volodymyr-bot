@@ -214,7 +214,7 @@ def main():
             text=awards(db,chat,start,end,configured_editor() if args.with_model else None)
             key=end
         else:
-            key=now.replace(hour=12,minute=0,second=0,microsecond=0)
+            key=now.replace(hour=19,minute=0,second=0,microsecond=0)
             if args.send and now<key:print('not due');return
             text=memory(db,chat,now.date())
     if args.check:print(json.dumps(dict(kind=args.kind,has_content=bool(text),characters=len(text or ''),fits_telegram=len(text or '')<=4096)));return
