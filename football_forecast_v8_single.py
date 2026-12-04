@@ -133,6 +133,25 @@ def single_match_ready(info, now=None):
     )
 
 
+def supported_source_match(match, now):
+    """Retain provider identity; never invent a Soccer365 ID for an FNK game."""
+    if re.fullmatch(r's365:\d+', str(match.id)):
+        return True
+    found = re.fullmatch(r'fnk:(20\d{2}):([1-9]\d*)', str(match.id))
+    if not found:
+        return False
+    from urllib.parse import urlsplit
+    from kulichki_football import PATH
+    url = urlsplit(getattr(match, 'url', ''))
+    path = PATH.fullmatch(url.path)
+    checked = getattr(match, 'checked', 0)
+    return bool(url.scheme == 'https' and url.netloc == 'football.kulichki.net'
+                and not url.query and not url.fragment and path
+                and path.groups() == found.groups()
+                and type(checked) in (float, int) and math.isfinite(checked)
+                and 0 <= now.timestamp() - checked <= 900)
+
+
 def calculate_match(match, now=None):
     """Calculate one V8 research forecast.
 
@@ -157,7 +176,7 @@ def calculate_match(match, now=None):
 
     match_id = str(match.id)
 
-    if not re.fullmatch(r"s365:\d+", match_id):
+    if not supported_source_match(match, now):
         raise V8Unavailable(
             "Unsupported match identity"
         )

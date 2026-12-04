@@ -8,7 +8,7 @@ from live_football import MOSCOW
 ROOT=Path(__file__).resolve().parent
 STATE=ROOT/'state/pinnacle'
 TTL=600
-SUPPORTED={'v8_ensemble','rpl_ensemble50','ucl_poisson_elo','uel_math_v1','cup_math_v1','national_math_v1'}
+SUPPORTED={'v8_ensemble','rpl_ensemble50','ucl_poisson_elo','uel_math_v1','cup_math_v1','national_math_v1','recent_form_poisson'}
 LEAGUES={'англии':'england-premier-league','испан':'spain-la-liga','италии':'italy-serie-a','германии':'germany-bundesliga','франции':'france-ligue-1','португалии':'portugal-primeira-liga','нидерландов':'netherlands-eredivisie','голландии':'netherlands-eredivisie','турции':'turkey-super-league','украины':'ukraine-premier-league'}
 # Provider-only bridges: do not modify dictionaries used by model checksums.
 CLUB_NAMES=dict(line.split('|',1) for line in '''elversberg|Эльферсберг
@@ -125,6 +125,13 @@ def decide(record,book,now=None):
  now=time.time() if now is None else now
  def skip(reason):return dict(status='skip',reason=reason)
  if record.get('method') not in SUPPORTED:return skip('Нет проверяемых вероятностей математической модели.')
+ if record.get('method')=='recent_form_poisson':
+  if record.get('kind')!='european_league' or not any(competition(record,slug) for slug in ('turkey-super-league','portugal-primeira-liga','netherlands-eredivisie','ukraine-premier-league')):
+   return skip('Для этого турнира требуется профильная математическая модель.')
+  history=record.get('evidence',[])
+  if len(history)!=2 or not all(type(r.get('matches')) is int and r['matches']>=8 and re.fullmatch(r'[0-9a-f]{64}',r.get('history_sha256','')) for r in history):
+   return skip('Недостаточно подтверждённой истории обеих команд для выбора ставки.')
+  if not number(record.get('created'),now-86400,now):return skip('Расчёт формы устарел — нужна свежая оценка.')
  if record.get('pending_results') or record.get('data_delay_days'):return skip('Данные модели обновлены не полностью.')
  if record.get('kickoff_verified') is False:return skip('Время начала матча не подтверждено.')
  if not number(record.get('kickoff'),now+300,now+14*86400):return skip('Матч начался или слишком близок к началу.')
