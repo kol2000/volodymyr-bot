@@ -13,6 +13,16 @@ class VisualTests(unittest.TestCase):
   self.j=copy.deepcopy(J);self.j['original']='Оренбург — Балтика 0:1';self.c=Clip('matchpremier',30508,self.j['created']+427,'Немного пинбола вам в ленту.','https://cdn4.telegram-cdn.org/video.mp4');self.now=self.c.timestamp+90
  def test_candidate_and_frames(self):
   self.assertTrue(candidate(self.c,self.j,self.now));self.assertTrue(evidence(OCR,self.j))
+ def test_makhachkala_hyphens_and_lost_clock_colon(self):
+  from broadcast_video_evidence import aliases
+  for name in ('Динамо-Махачкала','Динамо Махачкала','Динамо–Махачкала'):
+   self.assertEqual(aliases(name),aliases('динамо махачкала'))
+  self.assertNotEqual(aliases('Динамо Москва'),aliases('Динамо-Махачкала'))
+  self.j.update(home='Динамо-Махачкала',away='Крылья Советов')
+  self.j['goal']['minute']='25′'
+  self.assertTrue(evidence(['ДМХ 1 2436 КС 1','AMX 1 24:44 KC 1'],self.j))
+  self.assertFalse(evidence(['ДМХ 1 2436 КС 1 24:44'],self.j))
+  self.assertFalse(evidence(['ДМХ 1 2336 КС 1','AMX 1 23:44 KC 1'],self.j))
  def test_wrong_clock_teams_order_and_single_frame(self):
   for frames in ([OCR[0]],['ОРЕ 0 22:18 БАЛ 0','ОРЕ 0 22:21 БАЛ 0'],['БАЛ 0 12:18 ОРЕ 0','БАЛ 0 12:21 ОРЕ 0'],['КРА 0 12:18 ЦСКА 0','КРА 0 12:21 ЦСКА 0']):self.assertFalse(evidence(frames,self.j))
  def test_exclusions_and_late_upload(self):
