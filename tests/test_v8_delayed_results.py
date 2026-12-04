@@ -24,6 +24,21 @@ class DelayedResultsTests(unittest.TestCase):
         self.info.update(status='READY_CANDIDATE',unresolved=[])
         self.assertEqual(v8.training_cutoff(self.info,self.now),date(2026,12,2))
 
+    def test_unverified_hour_excludes_entire_yesterday(self):
+        row=dict(self.row,competition='LaLiga',schedule_status='TIMED_UNVERIFIED',kickoff_verified=False)
+        info=dict(self.info,unresolved=[row])
+        self.assertEqual(v8.training_cutoff(info,self.now),date(2026,12,1))
+        # 48 hours measured from the beginning of the date, not the guessed hour.
+        with self.assertRaises(v8.V8Unavailable):
+            v8.training_cutoff(info,datetime(2026,12,2,21,tzinfo=timezone.utc))
+        for change in (dict(home_score=1),dict(finished=False),dict(kickoff_verified=True),
+                       dict(date=None),dict(kickoff_candidate_utc=None),
+                       dict(kickoff_candidate_utc='2026-12-02T20:00:00+00:00'),
+                       dict(schedule_status='POSTPONED')):
+            with self.subTest(change=change),self.assertRaises(v8.V8Unavailable):
+                v8.training_cutoff(dict(info,unresolved=[dict(row,**change)]),self.now)
+        self.assertFalse(v8.recent_unverified_day(row,datetime(2026,12,1,22,tzinfo=v8.MOSCOW)))
+
     def test_delay_limit_not_extended_indefinitely(self):
         for now in (datetime(2026,12,3,20,tzinfo=timezone.utc), self.now+timedelta(days=7)):
             with self.assertRaises(v8.V8Unavailable):v8.training_cutoff(self.info,now)

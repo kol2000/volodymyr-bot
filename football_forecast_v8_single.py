@@ -75,6 +75,26 @@ def recent_pending_result(row, now, max_age=RESULT_GRACE_SECONDS):
     return 0 <= elapsed < max_age
 
 
+def recent_unverified_day(row, now):
+    """Exclude a whole dated day; never trust an unverified kickoff hour."""
+    if (row.get('schedule_status') != 'TIMED_UNVERIFIED'
+            or row.get('kickoff_verified') is not False
+            or row.get('state_status') != 'STATE_UNAVAILABLE'):
+        return False
+    if any(field not in row or row[field] is not None for field in
+           ('finished','home_score','away_score','result_source','result_date')):
+        return False
+    try:
+        day = date.fromisoformat(row['date'])
+        candidate = datetime.fromisoformat(row['kickoff_candidate_utc'])
+        if candidate.tzinfo is None or candidate.astimezone(MOSCOW).date() != day:
+            return False
+        start = datetime(day.year, day.month, day.day, tzinfo=MOSCOW)
+    except (ValueError,TypeError,KeyError):
+        return False
+    return day < now.astimezone(MOSCOW).date() and 0 <= (now-start).total_seconds() < 48*3600
+
+
 def training_cutoff(info, now):
     """Use a complete earlier day for a bounded provider delay, never fill scores."""
     as_of = now.astimezone(MOSCOW).date()
@@ -83,7 +103,7 @@ def training_cutoff(info, now):
     if (info['status'] != 'BLOCKED' or info['quarantined'] or info['undated']
             or not info['unresolved']):
         raise V8Unavailable('League history has unresolved integrity issues')
-    if not all(recent_pending_result(row, now, max_age=48*3600)
+    if not all(recent_pending_result(row, now, max_age=48*3600) or recent_unverified_day(row, now)
                for row in info['unresolved']):
         raise V8Unavailable('League results missing beyond bounded delay or invalid')
     cutoff = min(date.fromisoformat(row['date']) for row in info['unresolved'])
