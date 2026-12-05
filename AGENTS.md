@@ -1,5 +1,10 @@
 # AGENTS.md — правила продолжения разработки
 
+soccer365_football.identity участвует в хешах неизменяемого forecast journal.
+Не добавлять туда live-алиасы: для объединения трансляций есть live_identity.
+После правок названий проверять select() всего реального архива без записи;
+не переименовывать observations/results/notifications и не сбрасывать attempt.
+
 RPL single: validation evidence и load_history используют только дни < today MSK,
 как engine.calculate. Сегодняшний завершённый матч ещё не обучающий пример:
 отсутствие его evidence не должно блокировать все прогнозы. Прошлые дни требуют

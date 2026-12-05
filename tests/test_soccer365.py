@@ -25,6 +25,14 @@ def match_html(row,score=(0,0),status='Не начался',events=''):
  <div id="game_events"><div class="live_game_ht">{row['home']}</div><div class="live_game_at">{row['away']}</div><div class="live_game_goal">{score[0]}</div><div class="live_game_goal">{score[1]}</div><div class="live_game_status">{status}</div>{events}</div>'''
 
 class SoccerTests(unittest.TestCase):
+ def test_live_alias_does_not_change_forecast_journal_identity(self):
+  from soccer365_football import identity,live_identity
+  from forecast_service import fixture_identity,checksum
+  self.assertEqual(identity('Ковентри Сити'),'ковентри сити')
+  self.assertEqual(live_identity('Ковентри Сити'),live_identity('Ковентри'))
+  record=dict(kind='european_league',home='Манчестер Юнайтед',away='Ковентри Сити',kickoff=1796491800)
+  expected=checksum(dict(kind=record['kind'],home='манчестер юнайтед',away='ковентри сити',kickoff=record['kickoff']))[:32]
+  self.assertEqual(fixture_identity(record),expected)
  def test_real_today_nine_major_games_without_minor_or_youth(self):
   self.assertEqual(len(ROWS),9)
   self.assertIn('Шахтёр',[r['home'] for r in ROWS])

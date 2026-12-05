@@ -34,7 +34,6 @@ ALIASES = {'цска москва': 'цска', 'локомотив москва
  'депортиво а корунья': 'депортиво',
  'динамо москва': 'динамо',
  'кристал пэлас': 'кристал палас',
- 'ковентри сити': 'ковентри',
  'лидс юнайтед': 'лидс',
  'лилль': 'лиль',
  'майнц 05': 'майнц',
@@ -55,6 +54,11 @@ ALIASES = {'цска москва': 'цска', 'локомотив москва
 def identity(name):
  value=' '.join(re.findall(r'\w+',name.casefold().replace('ё','е')))
  return ALIASES.get(value,value)
+
+def live_identity(name):
+ # Live feed spelling fixes must not change immutable forecast journal IDs.
+ value=identity(name)
+ return {'ковентри сити':'ковентри'}.get(value,value)
 
 def valid_url(url):
  p=urlsplit(url)
@@ -215,7 +219,7 @@ class SupplementedScoreboard:
    for m in self.matches.values():
     if 0<=now-m.kickoff<6*3600 and m.status in ACTIVE|{'finished'}:selected.setdefault(m.id,dict(id=m.id,url=m.url,home=m.home,away=m.away,competition=m.competition))
    seen=self.store.get(PREFIX+f'seen:{self.store.get("chat_id")}',{}) if self.store else {}
-   def same(a,b):return identity(a.home)==identity(b['home']) and identity(a.away)==identity(b['away'])
+   def same(a,b):return live_identity(a.home)==live_identity(b['home']) and live_identity(a.away)==live_identity(b['away'])
    known=list(main)+[m for m in getattr(self.primary,'matches',{}).values()
                      if datetime.fromtimestamp(m.kickoff,MOSCOW).date()==day
                      or 0<=now-m.kickoff<6*3600]
@@ -244,7 +248,7 @@ class SupplementedScoreboard:
      else:self.matches[match.id]=match
    self.matches={k:m for k,m in self.matches.items() if now-m.kickoff<8*86400}
    extra=[self.matches[r['id']] for r in wanted if r['id'] in self.matches and r['id'] not in failed and datetime.fromtimestamp(self.matches[r['id']].kickoff,MOSCOW).date()==day]
-   main=[m for m in main if not any(identity(m.home)==identity(e.home) and identity(m.away)==identity(e.away) and abs(m.kickoff-e.kickoff)<6*3600 for e in extra)]
+   main=[m for m in main if not any(live_identity(m.home)==live_identity(e.home) and live_identity(m.away)==live_identity(e.away) and abs(m.kickoff-e.kickoff)<6*3600 for e in extra)]
    if self.store:
     snapshots=[{k:v for k,v in asdict(m).items() if k not in ('goals','cancellations')} for m in self.matches.values()]
     self.store.set(PREFIX+'soccer365_selection',snapshots)
