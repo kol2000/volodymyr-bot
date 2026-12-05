@@ -5,6 +5,11 @@ from unittest.mock import patch,MagicMock
 import football_rpl_source_v1 as s
 
 class RetryTests(unittest.TestCase):
+ def test_only_transient_network_failures_allow_delayed_restart(self):
+  for error in (TimeoutError(),ConnectionResetError(),urllib.error.URLError(TimeoutError()),urllib.error.HTTPError(s.URL,503,'test',{},None)):
+   self.assertTrue(s.temporary_failure(error))
+  for error in (ValueError('score conflict'),RuntimeError('invalid data'),PermissionError(),urllib.error.HTTPError(s.URL,403,'test',{},None),urllib.error.URLError(ssl.SSLCertVerificationError())):
+   self.assertFalse(s.temporary_failure(error))
  def response(self):
   response=MagicMock();response.__enter__.return_value=response
   response.status=200;response.read.return_value=b'<p>RPL</p>'

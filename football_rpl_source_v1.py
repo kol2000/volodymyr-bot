@@ -70,6 +70,15 @@ class TextParser(HTMLParser):
             self.items.append(value)
 
 
+def temporary_failure(error):
+    reason = getattr(error, 'reason', error)
+    if isinstance(reason, ssl.SSLCertVerificationError):
+        return False
+    if isinstance(error, urllib.error.HTTPError):
+        return error.code in (408, 429, 500, 502, 503, 504)
+    return isinstance(error, (urllib.error.URLError, TimeoutError, ConnectionError))
+
+
 def fetch():
 
     request = urllib.request.Request(
@@ -91,10 +100,8 @@ def fetch():
                 logging.warning('RPL source recovered on attempt %s/3', attempt + 1)
             break
         except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
-            reason = getattr(error, 'reason', error)
-            retryable = not isinstance(reason, ssl.SSLCertVerificationError)
+            retryable = temporary_failure(error)
             if isinstance(error, urllib.error.HTTPError):
-                retryable = error.code in (408, 429, 500, 502, 503, 504)
                 error.close()
             if not retryable or attempt == 2:
                 raise

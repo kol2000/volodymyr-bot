@@ -498,4 +498,4 @@ if __name__ == "__main__":
             file=sys.stderr
         )
 
-        sys.exit(1)
+        sys.exit(75 if source.temporary_failure(exc) else 1)
