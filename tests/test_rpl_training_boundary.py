@@ -52,3 +52,31 @@ class TrainingBoundaryTests(unittest.TestCase):
         self.snapshot["pending"] = [{"reason": "conflict"}]
         with self.assertRaisesRegex(single.RPLUnavailable, "Unresolved"):
             single.validate_evidence(single.training_snapshot(self.snapshot, self.now), self.now)
+
+    def test_live_today_does_not_block_other_fixture(self):
+        self.snapshot["pending"] = [dict(date="2026-12-05", status="Идёт",
+                                         kickoff_utc="2026-12-05T11:00:00+00:00")]
+        original = deepcopy(self.snapshot)
+        scoped = single.training_snapshot(self.snapshot, self.now)
+        self.assertEqual(single.validate_evidence(scoped, self.now), [])
+        self.assertEqual(self.snapshot, original)
+
+    def test_other_pending_remains_blocking(self):
+        for day, status, kickoff in [
+            ("2026-12-04", "Идёт", "2026-12-04T11:00:00+00:00"),
+            ("2026-12-05", "Идёт", "2026-12-05T13:00:00+00:00"),
+            ("2026-12-05", "Идёт", "2026-12-04T11:00:00+00:00"),
+            ("2026-12-05", "Идёт", "2026-12-05T11:00:00"),
+            ("2026-12-05", "Идёт", "invalid"),
+            ("2026-12-05", "unknown", "2026-12-05T11:00:00+00:00"),
+        ]:
+            with self.subTest(day=day, status=status, kickoff=kickoff):
+                self.snapshot["pending"] = [dict(date=day, status=status, kickoff_utc=kickoff)]
+                with self.assertRaisesRegex(single.RPLUnavailable, "Unresolved"):
+                    single.validate_evidence(single.training_snapshot(self.snapshot, self.now), self.now)
+
+    def test_delayed_start_today_does_not_block(self):
+        self.snapshot['pending'] = [dict(date='2026-12-05', status='Не начался',
+                                         kickoff_utc='2026-12-05T11:00:00+00:00')]
+        scoped = single.training_snapshot(self.snapshot, self.now)
+        self.assertEqual(single.validate_evidence(scoped, self.now), [])
