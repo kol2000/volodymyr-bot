@@ -135,10 +135,10 @@ def answer(config,utility,question,personal=None,fetch=fetch_public,call=http_js
     lines=['📰 <b>Разбор публикации</b>',html.escape(text.encode('utf-16-le')[:4400].decode('utf-16-le',errors='ignore'))]
     for i,d in enumerate(docs,1):
         source=f'<a href="{html.escape(d["url"],quote=True)}">{html.escape(d["title"] or "Источник "+str(i))}</a>'
-        if d.get('date'):source+='\nДата в публикации: '+html.escape(d['date'][:60])
-        if d.get('partial'):source+='\nПрочитаны выбранные фрагменты длинной страницы.'
+        if d.get('date'):source+='\n<i>Дата в публикации: '+html.escape(d['date'][:60])+'</i>'
+        if d.get('partial'):source+='\n<i>Прочитаны выбранные фрагменты длинной страницы.</i>'
         lines.append(source)
-    if failures:lines.append(failures[0])
-    if utility.get('extra'):lines.append('За один раз разбираю до двух ссылок.')
-    lines.append('Пересказ источника. Независимая проверка утверждений не проводилась.')
+    if failures:lines.append('<i>'+html.escape(failures[0])+'</i>')
+    if utility.get('extra'):lines.append('<i>За один раз разбираю до двух ссылок.</i>')
+    lines.append('<i>Пересказ источника. Независимая проверка утверждений не проводилась.</i>')
     return HTMLMessage('\n\n'.join(lines))
