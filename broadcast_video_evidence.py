@@ -28,7 +28,9 @@ def candidate(clip,job,now):
     if reason=='narrative_not_goal_clip':
         from goal_caption_semantics import confirms_goal
         semantic=confirms_goal(clip.text)
-    if reason not in ('','insufficient_goal_identity','insufficient_narrative_identity') and not semantic:return False
+    # Text can match two goals by the same scorer. Let ordered team codes and
+    # two distinct in-window clocks resolve it; the worker still checks peers.
+    if reason not in ('','insufficient_goal_identity','insufficient_narrative_identity','ambiguous_narrative_goal') and not semantic:return False
     if re.search(r'интервью|эфир|размин|трениров|архив|вчера|обзор|повтор|разбор|отмен|офсайд|не засчит|почти|мимо|сейв|сэйв|анонс|реклам|не заб|не попал|спас',goal_evidence_text(clip.text),re.I) and not semantic:return False
     previous=(0,0)
     for g in job.get('match_goals',[]):

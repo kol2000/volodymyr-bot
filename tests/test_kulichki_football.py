@@ -62,6 +62,20 @@ def mixed_scorers_broadcast():
 
 
 class ParsingTests(unittest.TestCase):
+    def test_summary_without_comma_preserves_complete_goal_path(self):
+        raw = mixed_scorers_broadcast().replace('Дессерс, 47', 'Дессерс 47')
+        match = parse_broadcast(raw, parse_home(home())[0])
+        self.assertEqual([g.score for g in match.goals],
+                         [(0, 1), (0, 2), (0, 3), (0, 4), (0, 5), (1, 5)])
+        self.assertEqual(match.goals[2].minute, '47′')
+        self.assertEqual(match.goals[2].player, 'Сириль Дессерс')
+
+    def test_comma_less_summary_still_requires_goal_commentary(self):
+        raw = mixed_scorers_broadcast().replace('Дессерс, 47', 'Дессерс 47')
+        raw = raw.replace('!!! ГООООЛ! Сириль Дессерс, 0:3! Описание эпизода 0:3.', 'Опасный момент.')
+        match = parse_broadcast(raw, parse_home(home())[0])
+        self.assertNotIn((0, 3), [g.score for g in match.goals])
+
     def test_plain_and_linked_scorers_and_repeated_penalty_scorer(self):
         match = parse_broadcast(mixed_scorers_broadcast(), parse_home(home())[0])
         self.assertEqual([g.score for g in match.goals],

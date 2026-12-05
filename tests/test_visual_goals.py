@@ -13,6 +13,10 @@ class VisualTests(unittest.TestCase):
   self.j=copy.deepcopy(J);self.j['original']='Оренбург — Балтика 0:1';self.c=Clip('matchpremier',30508,self.j['created']+427,'Немного пинбола вам в ленту.','https://cdn4.telegram-cdn.org/video.mp4');self.now=self.c.timestamp+90
  def test_candidate_and_frames(self):
   self.assertTrue(candidate(self.c,self.j,self.now));self.assertTrue(evidence(OCR,self.j))
+ def test_ambiguous_caption_requires_visual_resolution(self):
+  with patch('goal_videos.goal_match_reason',return_value='ambiguous_narrative_goal'):
+   self.assertTrue(candidate(self.c,self.j,self.now))
+   self.assertFalse(evidence(['ОРЕ 0 42:18 БАЛ 0','ОРЕ 0 42:21 БАЛ 0'],self.j))
  def test_makhachkala_hyphens_and_lost_clock_colon(self):
   from broadcast_video_evidence import aliases
   for name in ('Динамо-Махачкала','Динамо Махачкала','Динамо–Махачкала'):

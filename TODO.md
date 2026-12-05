@@ -1,5 +1,8 @@
 # Незавершённое — 02.12.2026
 
+- 05.12: нужен restart volodymyr-bot для FNK missing-comma и OCR ambiguous fix.
+  Предыдущее RPL pending-today исправление активировано в 15:21:52 МСК.
+
 - 05.12 после 15:19: нужен restart volodymyr-bot для RPL pending-today fix.
   install_rpl_verification_order.sh уже применён и проверен в 15:18 МСК.
 

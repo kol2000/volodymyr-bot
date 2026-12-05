@@ -329,7 +329,9 @@ def broadcast_goals(root, events, match_id):
     flat = text(summary)
     # Some scorers have no player profile/link (notably foreign teams).
     # Parse every summary entry, then require the matching broadcast goal row.
-    pattern = (r'(?:^|;)\s*([^;]+?)\s*(?:\(([^)]+)\))?\s*,\s*(\d{1,3})(?:\+(\d{1,2}))?'
+    # FNK sometimes omits the comma, e.g. "Максименко 52 (3:2)".
+    # Still require a summary score plus its unique goal-icon commentary row.
+    pattern = (r'(?:^|;)\s*([^;]+?)\s*(?:\(([^)]+)\))?(?:\s*,\s*|\s+)(\d{1,3})(?:\+(\d{1,2}))?'
                r'(?:\s*[-–]\s*([^()]+?))?\s*\((\d{1,2}):(\d{1,2})\)')
     for found in re.finditer(pattern, flat):
         name, qualifier, minute, bonus, suffix, home, away = found.groups()
