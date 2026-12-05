@@ -1,5 +1,13 @@
 # Состояние Бубуса — 2 декабря 2026
 
+05.12: исправление установщика RPL retry. RestartForceExitStatus запрещён
+для Type=oneshot; заменён на Restart=on-failure + RestartPreventExitStatus=1.
+Updater выдаёт 75 только при временной сетевой ошибке, 1 при прочих исключениях.
+Объединённая копия реальной службы и нового drop-in проверена systemd-analyze
+verify на ВМ: exit 0. Установщик теперь проверяет конфигурацию перед daemon-reload.
+Нужно повторно выполнить install_rpl_delayed_retry.sh с sudo для исправления
+установленного bad-setting. Одного обновления файлов проекта недостаточно.
+
 05.12 14:00 МСК: rpl-update исчерпал три быстрых повтора SSL handshake timeout.
 В 14:18 ручной штатный updater --write успешен: 129 результатов, конфликтов 0,
 прежний content-addressed snapshot, данные не потеряны. Добавлен отдельный

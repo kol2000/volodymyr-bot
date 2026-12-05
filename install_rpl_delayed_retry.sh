@@ -9,10 +9,11 @@ cat > "$target/40-delayed-network-retry.conf" <<'EOF'
 StartLimitIntervalSec=900
 StartLimitBurst=3
 [Service]
-Restart=no
-RestartForceExitStatus=75
+Restart=on-failure
+RestartPreventExitStatus=1
 RestartSec=120
 EOF
+systemd-analyze verify /etc/systemd/system/bubus-rpl-update.service
 systemctl daemon-reload
 systemctl start bubus-rpl-update.service
 systemctl start bubus-health.service

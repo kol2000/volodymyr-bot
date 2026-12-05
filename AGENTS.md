@@ -1,5 +1,10 @@
 # AGENTS.md — правила продолжения разработки
 
+Systemd oneshot: RestartForceExitStatus запрещён. Для выборочных повторов
+использовать допустимый Restart=on-failure с RestartPreventExitStatus и
+проверять реальную службу вместе с drop-in через systemd-analyze verify;
+bash -n проверяет только синтаксис установщика, не настройки systemd.
+
 Soccer365: soccer365_cooldown.py соблюдает Retry-After/CAPTCHA между процессами.
 Не обходить проверку и не маскировать неполноту research batch успешным статусом.
 Прогнозный ФНК lookup не меняет live selection. goal_channel_names.py содержит
