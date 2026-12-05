@@ -269,7 +269,7 @@ def training_snapshot(snapshot, now):
     for row in scoped["pending"]:
         # Live or delayed-start games today are not missing training history. Keep old,
         # malformed, future and unknown-status entries fail-closed.
-        if row.get("status") in (adapter.LIVE | adapter.SCHEDULED) and row.get("date") == cutoff.isoformat():
+        if row.get("status") in (adapter.LIVE | adapter.SCHEDULED | {"awaiting_primary_result"}) and row.get("date") == cutoff.isoformat():
             try:
                 kickoff = datetime.fromisoformat(row["kickoff_utc"])
                 live_today = (kickoff.tzinfo is not None

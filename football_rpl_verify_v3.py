@@ -233,6 +233,7 @@ def main():
 
     print("\n=== RPL VERIFICATION V3 ===")
     print("Verified results:", len(records))
+    print("Pending fixtures (not accepted as results):", len(snapshot["pending"]))
 
     if args.write:
 

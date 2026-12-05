@@ -1,5 +1,8 @@
 # Незавершённое — 02.12.2026
 
+- 05.12 17:20: применить RPL live-status/awaiting-primary исправление restart bot,
+  start bubus-rpl-verify и bubus-health. Предыдущий video fix активен с 16:49:39.
+
 - 05.12: нужен restart volodymyr-bot для FNK missing-comma и OCR ambiguous fix.
   Предыдущее RPL pending-today исправление активировано в 15:21:52 МСК.
 

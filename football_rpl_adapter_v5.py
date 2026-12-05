@@ -218,6 +218,12 @@ def reconcile(primary_rows, secondary_rounds,
                 f"Future finished result: {key}",
             )
 
+            # One source can publish the final before the other. Today's
+            # absent primary result is pending, never a verified final.
+            if a["score"] is None and kickoff.date() == now.astimezone(MSK).date():
+                pending.append(dict(common, status="awaiting_primary_result"))
+                continue
+
             require(
                 a["score"] is not None
                 and a["score"] == b["score"],

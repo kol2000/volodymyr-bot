@@ -72,6 +72,21 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(len(result["results"]), 8)
         self.assertFalse(result["production_eligible"])
 
+    def test_missing_primary_today_waits_without_promoting_final(self):
+        self.now = datetime(2026, 11, 28, 20, tzinfo=timezone.utc)
+        self.primary[0].update(gh=None, ga=None)
+        self.reference = self.reference[1:]
+        result = self.run_adapter()
+        self.assertEqual(len(result['results']), 7)
+        self.assertEqual(result['pending'][0]['status'], 'awaiting_primary_result')
+        self.assertNotIn('ft_home', result['pending'][0])
+
+    def test_missing_primary_previous_day_still_blocks(self):
+        self.primary[0].update(gh=None, ga=None)
+        self.reference = self.reference[1:]
+        with self.assertRaisesRegex(RuntimeError, 'Result conflict'):
+            self.run_adapter()
+
     def test_score_conflict(self):
 
         self.secondary[1][0]["score"] = "0:0"

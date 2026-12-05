@@ -182,6 +182,10 @@ def parse_matches(tokens):
             )
 
         status = chunk[1]["text"]
+        # The calendar expands live status during play. Canonicalize only
+        # known regulation halves; never promote a live score to a result.
+        if re.fullmatch(r"Ид[её]т\s+[12]-й\s+тайм", status):
+            status = "Идет"
 
         if status not in (
             "Завершен",
