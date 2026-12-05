@@ -1,5 +1,9 @@
 # Незавершённое — 02.12.2026
 
+- 05.12: применить install_rpl_verification_order.sh с sudo и проверить штатные
+  update → verify, restart bot и health. Данные восстановлены; новый код проверен.
+  Старые пункты ниже о перезапуске OCR/V8/link_reader уже закрыты restart 14:42 МСК.
+
 - 05.12: перезапуск volodymyr-bot для V8 TIMED_UNVERIFIED bounded cutoff.
   OCR-обновление 0b181c8 уже активировано в 01:11:31 МСК.
 

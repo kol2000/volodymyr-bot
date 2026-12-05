@@ -5,7 +5,7 @@ import json
 import math
 import hashlib
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 import football_rpl_adapter_v5 as adapter
 import football_rpl_forecast_v5 as engine
@@ -249,6 +249,25 @@ def canonical_team(name):
     return result
 
 
+def training_snapshot(snapshot, now):
+    """Use exactly the day boundary used by engine.calculate, without mutation.
+
+    Today's results never enter the mathematical model. Their asynchronous
+    verification must not block forecasts based on prior days. Old evidence
+    remains mandatory; invalid/future dates are never silently discarded.
+    """
+    cutoff = now.astimezone(adapter.MSK).date()
+    scoped = deepcopy(snapshot)
+    rows = []
+    for row in scoped["results"]:
+        day = date.fromisoformat(row["date"])
+        require(day <= cutoff, "Future historical result")
+        if day < cutoff:
+            rows.append(row)
+    scoped["results"] = rows
+    return scoped
+
+
 def calculate_match(match, now=None, snapshot=None):
 
     now = now or datetime.now(timezone.utc)
@@ -273,6 +292,7 @@ def calculate_match(match, now=None, snapshot=None):
     if snapshot is None:
         snapshot = current_snapshot()
 
+    snapshot = training_snapshot(snapshot, now)
     evidence = validate_evidence(snapshot, now)
 
     selected = []
