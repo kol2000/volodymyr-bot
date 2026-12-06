@@ -20,6 +20,17 @@ class DelayedResultsTests(unittest.TestCase):
     def test_complete_day_cutoff_for_recent_delay(self):
         self.assertEqual(v8.training_cutoff(self.info,self.now),date(2026,12,1))
 
+    def test_date_only_calendar_uses_same_bounded_complete_day(self):
+        row=dict(self.row,schedule_status='DISCOVERED',kickoff_verified=False,kickoff_candidate_utc=None)
+        info=dict(self.info,unresolved=[self.row,row])
+        self.assertEqual(v8.training_cutoff(info,self.now),date(2026,12,1))
+        with self.assertRaises(v8.V8Unavailable):
+            v8.training_cutoff(info,datetime(2026,12,2,21,tzinfo=timezone.utc))
+        for change in (dict(date=None),dict(finished=True),dict(home_score=1),
+                       dict(kickoff_verified=True),dict(kickoff_candidate_utc='2026-12-01T20:00:00+00:00')):
+            with self.subTest(change=change),self.assertRaises(v8.V8Unavailable):
+                v8.training_cutoff(dict(info,unresolved=[dict(row,**change)]),self.now)
+
     def test_ready_history_not_shifted(self):
         self.info.update(status='READY_CANDIDATE',unresolved=[])
         self.assertEqual(v8.training_cutoff(self.info,self.now),date(2026,12,2))

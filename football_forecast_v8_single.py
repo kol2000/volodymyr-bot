@@ -77,7 +77,7 @@ def recent_pending_result(row, now, max_age=RESULT_GRACE_SECONDS):
 
 def recent_unverified_day(row, now):
     """Exclude a whole dated day; never trust an unverified kickoff hour."""
-    if (row.get('schedule_status') != 'TIMED_UNVERIFIED'
+    if (row.get('schedule_status') not in ('TIMED_UNVERIFIED', 'DISCOVERED')
             or row.get('kickoff_verified') is not False
             or row.get('state_status') != 'STATE_UNAVAILABLE'):
         return False
@@ -86,9 +86,15 @@ def recent_unverified_day(row, now):
         return False
     try:
         day = date.fromisoformat(row['date'])
-        candidate = datetime.fromisoformat(row['kickoff_candidate_utc'])
-        if candidate.tzinfo is None or candidate.astimezone(MOSCOW).date() != day:
-            return False
+        if row['schedule_status'] == 'DISCOVERED':
+            # Date-only calendars do not supply a kickoff. Exclude the whole
+            # incomplete day rather than inventing an hour or a final score.
+            if 'kickoff_candidate_utc' not in row or row['kickoff_candidate_utc'] is not None:
+                return False
+        else:
+            candidate = datetime.fromisoformat(row['kickoff_candidate_utc'])
+            if candidate.tzinfo is None or candidate.astimezone(MOSCOW).date() != day:
+                return False
         start = datetime(day.year, day.month, day.day, tzinfo=MOSCOW)
     except (ValueError,TypeError,KeyError):
         return False
