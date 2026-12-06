@@ -3,7 +3,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 from goal_videos import Clip,GoalVideos
-from broadcast_video_evidence import candidate,evidence
+from broadcast_video_evidence import candidate,evidence,matches
 from bot import Store
 from live_football import PREFIX
 J=json.loads((Path(__file__).parent/'fixtures/orenburg_20261121.json').read_text())
@@ -13,6 +13,61 @@ class VisualTests(unittest.TestCase):
   self.j=copy.deepcopy(J);self.j['original']='Оренбург — Балтика 0:1';self.c=Clip('matchpremier',30508,self.j['created']+427,'Немного пинбола вам в ленту.','https://cdn4.telegram-cdn.org/video.mp4');self.now=self.c.timestamp+90
  def test_candidate_and_frames(self):
   self.assertTrue(candidate(self.c,self.j,self.now));self.assertTrue(evidence(OCR,self.j))
+ def test_video_before_delayed_score_poll(self):
+  from dataclasses import replace
+  c=replace(self.c,timestamp=self.j['created']-29)
+  self.assertTrue(candidate(c,self.j,self.now))
+  self.assertFalse(candidate(replace(c,timestamp=self.j['created']-181),self.j,self.now))
+  with patch('broadcast_video_evidence.read_frames',return_value=[]),patch('broadcast_video_evidence.read_scoreboard_frames',return_value=OCR):
+   self.assertTrue(matches(c,self.j,b'video',self.now))
+ def test_named_response_before_delayed_score_poll(self):
+  from dataclasses import replace
+  from goal_videos import goal_match_reason
+  j=self.j;j.update(home='Спартак',away='Динамо',match_score=[1,2])
+  j['match_goals']=[dict(score=s,minute=m,player=p,kind='goal',description='ГОООЛ!') for s,m,p in
+                   (([0,1],'51′','Константин Тюкавин'),([0,2],'67′','Ярослав Гладышев'),([1,2],'69′','Пабло Солари'))]
+  j['goal']=j['match_goals'][-1];j['created']=j['kickoff']+69*60+900
+  c=replace(self.c,timestamp=j['created']-29,text='СОЛАРИ СРАЗУ ОТВЕТИЛ! «СПАРТАК» ОТЫГРАЛ ОДИН!')
+  self.assertEqual(goal_match_reason(c,j,c.timestamp+100),'')
+  wrong=copy.deepcopy(j);wrong['goal']=j['match_goals'][1]
+  self.assertTrue(goal_match_reason(c,wrong,c.timestamp+100))
+ def test_tight_boxes_require_two_frames_and_correct_match(self):
+  self.j.update(home='Спартак',away='Динамо');self.j['goal']['minute']='51′'
+  self.j['match_goals'][0]['minute']='51′'
+  for frames,result in ((['СПА\nДИН\n50:08','СПА\nДИН\n50:09'],True),
+                        (['СПА\nДИН\n50:08'],False),
+                        (['СПА\nДИН\n50:08']*2,False),
+                        (['СПА\nДИН\n68:08','СПА\nДИН\n68:09'],False),
+                        (['ДИН\nСПА\n50:08','ДИН\nСПА\n50:09'],False)):
+   with patch('broadcast_video_evidence.read_frames',return_value=[]),patch('broadcast_video_evidence.read_scoreboard_frames',return_value=frames):
+    self.assertEqual(matches(self.c,self.j,b'video',self.now),result)
+ def test_keeper_nearly_caught_ball_is_only_an_ocr_candidate(self):
+  from dataclasses import replace
+  self.j['goal']['player']='Николай Гиоргобиани'
+  self.j['match_goals'][0]['player']='Николай Гиоргобиани'
+  text='Вратарь «Ростова» почти поймал мяч. Но Гиоргобиани быстрее.'
+  with patch('goal_caption_semantics.confirms_goal',return_value=False):
+   self.assertTrue(candidate(replace(self.c,text=text),self.j,self.now))
+   for bad in (text+' Гол отменён.',text+' Но удар мимо.',text.replace('Гиоргобиани','Тюкавин'),text.replace('Но Гиоргобиани быстрее.','Гиоргобиани почти забил.'),text+' 3:2'):
+    self.assertFalse(candidate(replace(self.c,text=bad),self.j,self.now),bad)
+   with patch('broadcast_video_evidence.read_frames',return_value=[]),patch('broadcast_video_evidence.read_scoreboard_frames',return_value=[]):
+    self.assertFalse(matches(replace(self.c,text=text),self.j,b'video',self.now))
+ def test_later_missing_detail_does_not_block_known_goal(self):
+  from broadcast_video_evidence import verified_goal_prefix
+  self.j['match_score']=[1,1]
+  self.assertTrue(verified_goal_prefix(self.j))
+  self.assertTrue(candidate(self.c,self.j,self.now))
+  self.j['match_goals'].append(dict(self.j['goal'],score=[2,2],minute='80′'))
+  self.j['match_score']=[2,2]
+  self.assertTrue(verified_goal_prefix(self.j))
+  self.j['goal']=self.j['match_goals'][-1]
+  self.assertFalse(verified_goal_prefix(self.j))
+ def test_missing_target_and_rollback_fail_closed(self):
+  from broadcast_video_evidence import verified_goal_prefix
+  self.j['match_score']=[0,0]
+  self.assertFalse(verified_goal_prefix(self.j))
+  self.j['match_score']=[0,1];self.j['goal']=dict(self.j['goal'],player='Другой игрок')
+  self.assertFalse(verified_goal_prefix(self.j))
  def test_ambiguous_caption_requires_visual_resolution(self):
   with patch('goal_videos.goal_match_reason',return_value='ambiguous_narrative_goal'):
    self.assertTrue(candidate(self.c,self.j,self.now))

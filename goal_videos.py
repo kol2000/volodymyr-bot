@@ -447,7 +447,7 @@ def narrative_goal_reason(clip, job):
         direct_scorer = scorer and cue and (scoring_team or draw)
         pulled_back = bool(scorer and scoring_team and goal['kind'] != 'own-goal'
             and score[side] <= score[1-side]
-            and 0 <= clip.timestamp-job['created'] <= 900
+            and -180 <= clip.timestamp-job['created'] <= 900
             and re.search(r'\bотыграл[аи]?\s+(?:один|мяч|гол)\b|\bсократил[аи]?\s+(?:отставание|разрыв)\b',text)
             and not re.search(r'\bне\s+(?:отыграл|сократил)|\b(?:мог|может|почти|вчера|архив|повтор|обзор)\b',text))
         # "День Воробьёва. Дубль в первом тайме": the complete confirmed
