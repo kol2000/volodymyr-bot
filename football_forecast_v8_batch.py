@@ -22,6 +22,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import soccer365_football as soccer
+import forecast_source_retry
 import football_soccer365_v8_mapping_v1 as mapping_module
 import football_forecast_data_live_v1 as loader
 import football_forecast_research_v8_1 as research
@@ -404,7 +405,7 @@ def main():
         )
 
         rows = soccer.listing(
-            soccer.fetch(url)
+            forecast_source_retry.fetch(url)
         )
 
         for item in rows:
@@ -438,7 +439,7 @@ def main():
             )
 
             match = soccer.broadcast(
-                soccer.fetch(item["url"]),
+                forecast_source_retry.fetch(item["url"]),
                 item,
             )
 
