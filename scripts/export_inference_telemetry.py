@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only export of non-sensitive inference telemetry."""
+"""Restricted telemetry export and acknowledged retention."""
 
 import json
 import sqlite3
@@ -18,6 +18,23 @@ def main():
     command = __import__("os").environ.get(
         "SSH_ORIGINAL_COMMAND", ""
     ).strip()
+
+    if command in ("retention-candidates", "retention-prune"):
+        import os
+
+        action = {
+            "retention-candidates": "candidates",
+            "retention-prune": "prune",
+        }[command]
+
+        os.execv(
+            sys.executable,
+            [
+                sys.executable,
+                str(ROOT / "scripts/telemetry_retention.py"),
+                action,
+            ],
+        )
 
     match = re.fullmatch(
         r"export(?: ([0-9]{1,18}))?",
