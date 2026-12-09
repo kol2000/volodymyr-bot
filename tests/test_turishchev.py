@@ -17,6 +17,14 @@ class TurishchevTests(unittest.TestCase):
   self.j['competition']='Кубок России'
   c=Clip('matchpremier',30513,self.j['created']+1500,'Гол с разворота','https://t.me/matchpremier/30513')
   self.assertTrue(candidate(c,self.j,c.timestamp+100))
+ def test_modified_goal_identity_is_rejected(self):
+  from broadcast_video_evidence import verified_goal_prefix
+  self.assertTrue(verified_goal_prefix(self.j))
+  modified=copy.deepcopy(self.j)
+  modified['goal']['minute']='45+1′'
+  self.assertFalse(verified_goal_prefix(modified))
+  modified['goal']=copy.deepcopy(modified['match_goals'][1])
+  self.assertTrue(verified_goal_prefix(modified))
  def test_two_jobs_have_independent_attempt_timers(self):
   with tempfile.TemporaryDirectory() as folder:
    store=Store(Path(folder)/'bot.sqlite3');store.set('chat_id',-100);store.set(PREFIX+'enabled',True);store.set(PREFIX+'seen:-100',{'m':{'score':[0,2]}})
@@ -24,7 +32,7 @@ class TurishchevTests(unittest.TestCase):
    now=c.timestamp+100;source=SimpleNamespace(recent=lambda:[c],errors={});download=Mock(return_value=b'video');v=GoalVideos(store,source,download=download,clock=lambda:now)
    with store.db() as db:
     for mid in (55,56):
-     j=copy.deepcopy(self.j);j['original']='Гол';j['goal']['minute']='43′' if mid==55 else '45+1′'
+     j=copy.deepcopy(self.j);j['original']='Гол';j['goal']=copy.deepcopy(j['match_goals'][0 if mid==55 else 1])
      db.execute('INSERT INTO goal_video_jobs VALUES (?,?,?,?,?,?,?)',(-100,mid,'m',j['created'],now+3600,json.dumps(j),'pending'))
    with patch('goal_video_media.compact',side_effect=lambda d:d),patch('broadcast_video_evidence.read_frames',return_value=[]):v.poll(lambda *a:None,lambda c:True)
    self.assertEqual(download.call_count,2)

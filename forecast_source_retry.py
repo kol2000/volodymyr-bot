@@ -13,9 +13,14 @@ def fetch(url):
         try:
             return soccer.fetch(url)
         except FootballError as error:
-            if str(error) not in ('soccer365_http_502', 'soccer365_http_503', 'soccer365_http_504') or attempt == 2:
+            if str(error) not in (
+                'soccer365_http_502',
+                'soccer365_http_503',
+                'soccer365_http_504',
+                'soccer365_unavailable',
+            ) or attempt == 2:
                 raise
             check()
             delay = (5, 15)[attempt]
-            logging.warning('Forecast source transient HTTP failure; retry %s/3 in %ss', attempt + 2, delay)
+            logging.warning('Forecast source transient network failure; retry %s/3 in %ss', attempt + 2, delay)
             time.sleep(delay)

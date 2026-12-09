@@ -3,6 +3,8 @@ import json
 import re
 import threading
 import time
+import ssl
+from pathlib import Path
 import urllib.request
 import urllib.error
 from concurrent.futures import ThreadPoolExecutor
@@ -64,13 +66,27 @@ def valid_url(url):
  p=urlsplit(url)
  return p.scheme=='https' and p.netloc=='soccer365.ru' and not p.fragment and bool(re.fullmatch(r'/live/(?:match|game)(?:[1-9][0-9]{0,2})?-[a-z0-9-]+/|/games/[1-9]\d*/',p.path))
 
+def soccer365_ssl_context():
+    context = ssl.create_default_context()
+    intermediate = Path(
+        '/etc/bubus/certs/soccer365-intermediate.pem'
+    )
+    if intermediate.is_file():
+        context.load_verify_locations(
+            cafile=str(intermediate)
+        )
+    return context
+
+
 def fetch(url):
  if url!=BASE+'/online/' and not re.fullmatch(re.escape(BASE)+r'/online/&date=20\d{2}-\d{2}-\d{2}',url) and not valid_url(url):raise FootballError('soccer365_invalid_url')
  from soccer365_cooldown import check,remember
  check()
  try:
   req=urllib.request.Request(url,headers={'User-Agent':'Mozilla/5.0','Cache-Control':'no-cache'})
-  with urllib.request.urlopen(req,timeout=12) as r:
+  with urllib.request.urlopen(
+      req, timeout=12, context=soccer365_ssl_context()
+  ) as r:
    # Completed live pages can redirect to the same site's match card.
    # broadcast() independently verifies the immutable game id and both teams.
    if (r.url!=url and not (valid_url(url) and valid_url(r.url))) or 'text/html' not in r.headers.get('Content-Type',''):raise FootballError('soccer365_response')

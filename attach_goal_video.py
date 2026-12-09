@@ -185,12 +185,55 @@ def run(day, path, config_path, message_id, source_post, pages=4, apply=False, e
         data = fetch_public(clip.url, video=True)
         emit(f'MP4 получен: {len(data)/1024/1024:.2f} МБ.')
         # Recheck FNK after the potentially slow download, before reserving/editing.
-        fresh = parse_broadcast(fetch_html(match.url), selection)
+        if match.id.startswith('s365:'):
+            from attach_match_album import refresh_match
+            from retained_goal_timeline import TimelineError
+
+            if resume_cancelled and match.status == 'finished':
+                from recover_goal_videos import attach_confirmed_timeline, WINDOW
+
+                fresh = refresh_match(
+                    selection, retained_max_age=WINDOW
+                )
+
+                if fresh.status == 'finished' and not fresh.goals:
+                    try:
+                        fresh = attach_confirmed_timeline(
+                            fresh, selection, path, chat, time.time()
+                        )
+                    except TimelineError as error:
+                        raise AttachError(
+                            'Хронология не подтверждена: ' + str(error)
+                        ) from None
+            else:
+                fresh = refresh_match(selection)
+
+            if (
+                fresh.id != match.id
+                or fresh.home != match.home
+                or fresh.away != match.away
+                or fresh.kickoff != match.kickoff
+                or fresh.competition != match.competition
+            ):
+                raise AttachError(
+                    'Идентичность матча изменилась.'
+                )
+
+            if resume_cancelled and (
+                fresh.status != 'finished'
+                or fresh.home_score != match.home_score
+                or fresh.away_score != match.away_score
+            ):
+                raise AttachError(
+                    'Подтверждённый финал изменился.'
+                )
+        else:
+            fresh = parse_broadcast(fetch_html(match.url), selection)
         if (fresh.home_score is None or fresh.away_score is None or
                 not any(g.score == tuple(goal['score']) and g.minute == goal['minute'] and
                         g.player == goal['player'] for g in fresh.goals) or
                 any(s < g for s, g in zip((fresh.home_score, fresh.away_score), goal['score']))):
-            raise AttachError('После скачивания ФНК больше не подтверждает этот гол. Редактирование отменено.')
+            raise AttachError('После скачивания источник больше не подтверждает этот гол. Редактирование отменено.')
         reserve(path, chat, message_id, match, job, original, clip, hashlib.sha256(data).hexdigest(), resume_cancelled, resume_pending)
         try:
             result = telegram.edit_video(chat, message_id, data, text)

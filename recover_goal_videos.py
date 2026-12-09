@@ -14,6 +14,7 @@ from football_policy import excluded_competition
 from goal_videos import KEY,CHANNELS,VideoError,fetch_public,matches_goal,temporal_identity
 from goal_video_media import compact
 from attach_match_album import refresh_match
+from retained_goal_timeline import restore, TimelineError
 from live_football import PREFIX,MOSCOW
 from replay_goal_videos import channel_history,jobs_for_posts
 
@@ -29,6 +30,27 @@ def eligible(row, reason, now):
 def rotating_targets(targets, cursor, limit=30):
     ordered=sorted(targets,key=lambda row:row[1])
     return ([r for r in ordered if r[1]>cursor]+[r for r in ordered if r[1]<=cursor])[:limit]
+
+
+def attach_confirmed_timeline(match, selection, path, chat, now):
+    from attach_match_album import retained_final
+
+    confirmed = retained_final(
+        selection, path=path, now=now, max_age=WINDOW
+    )
+
+    if (
+        match.id != confirmed.id
+        or match.home != confirmed.home
+        or match.away != confirmed.away
+        or match.kickoff != confirmed.kickoff
+        or match.competition != confirmed.competition
+        or match.home_score != confirmed.home_score
+        or match.away_score != confirmed.away_score
+    ):
+        raise TimelineError('final_context_changed')
+
+    return restore(confirmed, path, chat)
 
 
 def automatic(path=STATE/'bot.sqlite3',config=CONFIG,now=None):
@@ -65,14 +87,48 @@ def automatic(path=STATE/'bot.sqlite3',config=CONFIG,now=None):
         if excluded_competition(sel['competition']):continue
         sel['clock']=datetime.fromtimestamp(sel['kickoff'],MOSCOW).strftime('%H:%M')
         try:
-            if row[2] not in cache:cache[row[2]]=refresh_match(sel)
+            if row[2] not in cache:
+                refreshed = refresh_match(
+                    sel, retained_max_age=WINDOW
+                )
+
+                if (
+                    refreshed.id.startswith('s365:')
+                    and refreshed.status == 'finished'
+                    and not refreshed.goals
+                    and type(refreshed.home_score) is int
+                    and type(refreshed.away_score) is int
+                    and refreshed.home_score + refreshed.away_score > 0
+                ):
+                    refreshed = attach_confirmed_timeline(
+                        refreshed, sel, path, chat, now
+                    )
+
+                    print(
+                        f'Догон голов: восстановлена хронология '
+                        f'матч={refreshed.id}; '
+                        f'голов={len(refreshed.goals)}',
+                        flush=True,
+                    )
+
+                cache[row[2]] = refreshed
             match=cache[row[2]]
             jobs=jobs_for_posts(match,[(row[1],row[3],posts[row[1]])])
             if len(jobs)!=1:continue
             job=jobs[0];job.update(match_url=match.url)
             plans.append((match,job,sel,posts[row[1]]))
+        except (attach.AttachError, TimelineError) as error:
+            print(
+                f'Догон голов: матч={row[2]}; '
+                f'пост={row[1]}; причина={error}',
+                flush=True,
+            )
         except Exception as error:
-            print('Догон голов: источник '+type(error).__name__,flush=True)
+            print(
+                f'Догон голов: матч={row[2]}; '
+                f'ошибка={type(error).__name__}',
+                flush=True,
+            )
     if not plans:return
     since=datetime.fromtimestamp(min(j['created'] for _,j,_,_ in plans),MOSCOW).date()
     clips=[]

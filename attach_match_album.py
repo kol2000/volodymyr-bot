@@ -139,7 +139,7 @@ def join_videos(paths, output, ffmpeg):
     return durations, actual
 
 
-def refresh_match(selection):
+def refresh_match(selection, *, retained_max_age=6*3600):
     from soccer365_football import valid_url, fetch, broadcast
     from live_football import FootballError
     if selection.get('source') == 'Soccer365' or selection.get('id','').startswith('s365:'):
@@ -148,11 +148,11 @@ def refresh_match(selection):
         try:return broadcast(fetch(selection['url']), selection)
         except FootballError as error:
             if not str(error).startswith(('soccer365_unavailable','soccer365_http_','soccer365_captcha_required','soccer365_retry_after')):raise
-            return retained_final(selection)
+            return retained_final(selection, max_age=retained_max_age)
     return parse_broadcast(fetch_html(selection['url']), selection)
 
 
-def retained_final(selection, path=None, now=None):
+def retained_final(selection, path=None, now=None, *, max_age=6*3600):
     """Use an already published final, never infer completion from an old live score."""
     from live_football import Match
     from dataclasses import fields
@@ -165,12 +165,12 @@ def retained_final(selection, path=None, now=None):
     row=rows[0]
     if any(row.get(k)!=selection.get(k) for k in ('home','away','kickoff','home_score','away_score')):
         raise AttachError('Сохранённый итог изменился.')
-    if (row.get('status')!='finished' or not 0<=now-row.get('checked',0)<=6*3600
+    if (row.get('status')!='finished' or not 0<=now-row.get('checked',0)<=max_age
             or any(type(row.get(k)) is not int for k in ('home_score','away_score'))):
         raise AttachError('Нет свежего подтверждённого финала.')
     header=f"{row['home']} — {row['away']} · {row['home_score']}:{row['away_score']}"
     if not any(final_card(body) and header in body and row['kickoff']+75*60<=stamp<=now
-               and 0<=now-stamp<=6*3600 for _,stamp,body in posts):
+               and 0<=now-stamp<=max_age for _,stamp,body in posts):
         raise AttachError('Нет опубликованного подтверждения финала.')
     print('Источник временно недоступен: использован сохранённый и опубликованный финал '+row['id'],flush=True)
     return Match(**{f.name:row[f.name] for f in fields(Match) if f.name in row})
