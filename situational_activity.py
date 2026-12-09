@@ -18,7 +18,7 @@ def recent(store,chat,now):
 
 def consider(bot,now=None):
     now=time.time() if now is None else now;chat=bot.store.get('chat_id')
-    if not bot.auto_eligible(chat,now) or bot.auto_pending or bot.active_job or bot.active_utility or bot.pending_requests:return False
+    if not bot.auto_eligible(chat,now) or bot.auto_pending or bot.active_job or bot.active_utility or getattr(bot, 'active_analytics', False) or bot.pending_requests:return False
     rows=recent(bot.store,chat,now);humans=[r for r in rows if r['human'] and not r['text'].startswith(('/', '['))]
     if not humans or not 15<=now-humans[-1]['timestamp']<=180:return False
     if len(humans)<2 and len(humans[-1]['text'])<80:return False
@@ -35,7 +35,8 @@ def consider(bot,now=None):
 def evaluate(config,rows,call=http_json):
     if not rows:return None
     try:
-        result=call(config['ollama_url']+'/api/chat',dict(model=config['model'],stream=False,format='json',
+        from inference_telemetry import measured_call
+        result=measured_call('activity', 'primary', call, config['ollama_url']+'/api/chat',dict(model=config['model'],stream=False,format='json',
             messages=[dict(role='system',content=PROMPT),dict(role='user',content=json.dumps(rows,ensure_ascii=False))],
             options=runner_options(num_predict=220,temperature=.1)),timeout=60)
         choice=json.loads(result.get('message',{}).get('content',''))

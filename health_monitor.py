@@ -270,6 +270,16 @@ def run(write=False,deep=False):
     check('Сервер',server);check('Telegram API',lambda:telegram_health(client));check('Telegram Desktop',desktop)
     check('Видео голов',video_jobs);check('Таймеры прогнозов',forecasts)
     check('YouTube РПЛ',youtube_health)
+
+    from ai_health import (
+        primary_health,
+        secondary_health,
+        vision_health,
+    )
+
+    check('AI Qwen3', lambda: primary_health(config))
+    check('AI Qwen3.6', secondary_health)
+    check('AI Gemma 3', lambda: vision_health(config))
     checks.update(sources_and_coverage())
     old=read(HEALTH/'deep.json');age=time.time()-old.get('checked',0)
     due=deep or age>3600 or (age>240 and any(v['status']!='ok' for v in old.get('checks',{}).values()))

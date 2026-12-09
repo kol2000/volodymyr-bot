@@ -17,7 +17,10 @@ import urllib.request
 from zoneinfo import ZoneInfo
 
 from common import APIError, HTMLMessage, clean_text, http_json, parody_text
-from inference import runner_options
+from model_router import model_candidates
+import logging
+
+logger = logging.getLogger(__name__)
 
 
 class FactError(Exception):
@@ -32,6 +35,40 @@ SOURCE_DOMAINS = {'bing.com', 'wikipedia.org', 'wikimedia.org', 'python.org', 'w
                   'football.kulichki.net', 'ollama.com', 'github.com', 'docker.com', 'kernel.org',
                   'ubuntu.com', 'debian.org', 'open-meteo.com', 'weather.gov', 'wmo.int',
                   'britannica.com', 'nature.com', 'science.org', 'doi.org', 'arxiv.org'}
+
+
+# Extended trusted search domains.
+SOURCE_DOMAINS.update({
+    'sports.ru',
+    'championat.com',
+    'championat.ru',
+    'sport24.ru',
+    'soccer365.ru',
+    'euro-football.ru',
+    'museumsport.ru',
+
+    'rg.ru',
+    'gazeta.ru',
+    'iz.ru',
+    'vedomosti.ru',
+    'prlib.ru',
+
+    'roscosmos.ru',
+    'msu.ru',
+    'secl.ru',
+    'timeanddate.com',
+
+    'habr.com',
+    'ixbt.com',
+    'proxmox.com',
+    'microsoft.com',
+    'redhat.com',
+    'linux.org',
+    'docs.kernel.org',
+    'fastapi.tiangolo.com',
+    'postgresql.org',
+    'redis.io',
+})
 
 
 def public_url(url):
@@ -160,6 +197,117 @@ class FactChecker:
         self.cache = {}
         self.last_timings = {}
 
+    def search_searxng_evidence(self, query):
+        from searxng_search import search
+        from web_evidence import (
+            EvidenceArticle,
+            select_evidence,
+            clean_public_text,
+            source_group,
+            evidence_is_relevant,
+        )
+
+        results = search(query, limit=30)
+
+        candidates = []
+        used = {}
+
+        for item in results:
+            link = item["url"]
+
+            try:
+                parts = public_url(link)
+            except (FactError, ValueError):
+                continue
+
+            host = source_group(parts.hostname)
+
+            if used.get(host, 0) >= 2:
+                continue
+
+            used[host] = used.get(host, 0) + 1
+            candidates.append((item["title"], link))
+
+            if len(candidates) >= 6:
+                break
+
+        def read(item):
+            title, link = item
+
+            try:
+                if self.fetch is fetch_public:
+                    page, final = self.fetch(
+                        link,
+                        limit=4_000_000,
+                        timeout=8,
+                    )
+                else:
+                    page, final = self.fetch(link)
+
+                article = EvidenceArticle(page)
+
+                body = article.text()
+
+                if len(body) < 200:
+                    return None
+
+                if "captcha" in "".join(article.title).casefold():
+                    return None
+
+                fragment = select_evidence(
+                    body,
+                    query,
+                    limit=2500,
+                )
+
+                if not evidence_is_relevant(fragment, query):
+                    return None
+
+                return {
+                    "title": html.unescape(title),
+                    "url": final,
+                    "text": clean_public_text(fragment),
+                }
+
+            except (FactError, ValueError):
+                return None
+
+        with concurrent.futures.ThreadPoolExecutor(
+            max_workers=3
+        ) as executor:
+            rows = [
+                row for row in executor.map(read, candidates)
+                if row
+            ]
+
+        logger.info(
+            "Web evidence provider=searxng candidates=%d readable=%d",
+            len(candidates),
+            len(rows),
+        )
+
+        if not rows:
+            raise FactError("no_readable_sources")
+
+        selected = []
+        groups = set()
+
+        for row in rows:
+            group = source_group(
+                public_url(row["url"]).hostname
+            )
+
+            if group in groups:
+                continue
+
+            groups.add(group)
+            selected.append(row)
+
+            if len(selected) >= 3:
+                break
+
+        return selected
+
     def evidence(self, query):
         query = clean_text(query).strip()[:300]
         if len(query) < 4:
@@ -167,6 +315,34 @@ class FactChecker:
         cached = self.cache.get(query)
         if cached and self.clock() - cached[0] < 300:
             return cached[1], cached[0]
+        if os.environ.get("BUBUS_WEB_SEARCH_SEARXNG") == "1":
+            from searxng_search import SearchError
+
+            try:
+                rows = self.search_searxng_evidence(query)
+
+                now = self.clock()
+
+                rows = [
+                    dict(row, id=index)
+                    for index, row in enumerate(rows, 1)
+                ]
+
+                self.cache = {
+                    q: row for q, row in self.cache.items()
+                    if now - row[0] < 300
+                }
+
+                self.cache[query] = (now, rows)
+
+                return rows, now
+
+            except (SearchError, FactError) as exc:
+                logger.warning(
+                    "Web search fallback searxng -> bing reason=%s",
+                    type(exc).__name__,
+                )
+
         markup, _ = self.fetch('https://www.bing.com/search?' + urlencode({'format': 'rss', 'q': query, 'setlang': 'ru'}))
         try:
             root = ET.fromstring(markup)
@@ -226,6 +402,23 @@ class FactChecker:
                   'Пересказ чужих заявлений не доказывает их истинность. Дай краткий вывод и основания '
                   'в манере Бубуса: ти ето шо почти без запятых без вежливости. Не придумывай факты '
                   'и ссылки. Укажи id реально использованных источников. Верни только JSON по схеме.')
+        prompt += (
+            ' Сохраняй точные числовые значения источников. '
+            'Не округляй их без необходимости. '
+            'Если источники или одна статья содержат '
+            'разные числовые значения сообщи о расхождении. '
+            'Не выбирай произвольно одно из значений.'
+        )
+        if not question:
+            prompt += (
+                ' Вердикт обязан соответствовать тексту ответа. '
+                'Если прочитанные страницы доказывают истинность '
+                'утверждения верни confirmed. '
+                'Если страницы прямо опровергают утверждение '
+                'верни refuted. '
+                'Не используй unclear одновременно с категоричным '
+                'утверждением что проверяемый факт верен или ложен.'
+            )
         if question:
             prompt += (' Это вопрос а не готовое утверждение: ответь на него по прочитанным страницам. '
                        'Текущая дата ' + datetime.fromtimestamp(self.clock(), ZoneInfo('Europe/Moscow')).isoformat()
@@ -233,32 +426,94 @@ class FactChecker:
                        'с датой или явным указанием актуальности в тексте страницы. Старое сообщение '
                        'не становится свежим от даты загрузки. Если источник этого не подтверждает '
                        'верни unclear и прямо обозначь что актуальных данных недостаточно. '
-                       'Не отвечай историческим результатом вместо текущего.')
+                       'Не отвечай историческим результатом вместо текущего. '
+                       'Новость о лидерстве команды в прошлом '
+                       'не доказывает текущее лидерство. '
+                       'Для текущего положения в чемпионате '
+                       'используй актуальную турнирную таблицу. '
+                       'Если свежесть сведений нельзя установить '
+                       'верни unclear.')
         if control:
             prompt += ' ' + {'concise': 'Ответ максимум 45 слов.', 'plain': 'Объясни простыми словами.',
                               'serious': 'Без шуток и подколов.', 'example': 'Дай один пример только по источникам.'}.get(control, '')
         started = time.monotonic()
+        candidates = model_candidates(
+            'factcheck',
+            config,
+            num_predict=512,
+            temperature=0.1,
+        )
+
+        self.last_route = None
+
         try:
-            result = http_json(config['ollama_url'] + '/api/chat', {
-                'model': config['model'], 'stream': False, 'keep_alive': '24h', 'format': schema,
-                'messages': [{'role': 'system', 'content': prompt}, {'role': 'user', 'content': json.dumps(
-                    {'claim': query, 'sources': rows, 'style': profile or {}}, ensure_ascii=False)}],
-                'options': runner_options(num_predict=512, temperature=0.1)}, timeout=120)
-            if not isinstance(result, dict) or result.get('error') or result.get('done_reason') == 'length':
-                raise ValueError()
-            data = json.loads(result['message']['content'])
-            text, citations, verdict = data['answer'], data['sources'], data['verdict']
-            if (not isinstance(text, str) or not 5 <= len(text) <= 1200 or clean_text(text) != text
-                    or re.search(r'<(?:/?think)|<analysis', text, re.I)
-                    or verdict not in {'confirmed', 'refuted', 'unclear'}
-                    or not isinstance(citations, list) or not 1 <= len(citations) <= 3
-                    or (control == 'concise' and len(text.split()) > 45)
-                    or any(type(x) is not int or not 1 <= x <= len(rows) for x in citations)):
-                raise ValueError()
-        except (APIError, ValueError, TypeError, KeyError):
-            raise FactError('invalid_or_unavailable_answer') from None
+            for candidate in candidates:
+                attempt_started = time.monotonic()
+
+                try:
+                    from inference_telemetry import measured_call
+                    result = measured_call('factcheck', candidate['route'], http_json,
+                        candidate['url'] + '/api/chat',
+                        {
+                            'model': candidate['model'],
+                            'stream': False,
+                            'keep_alive': candidate['keep_alive'],
+                            'format': schema,
+                            'messages': [
+                                {'role': 'system', 'content': prompt},
+                                {
+                                    'role': 'user',
+                                    'content': json.dumps(
+                                        {
+                                            'claim': query,
+                                            'sources': rows,
+                                            'style': profile or {},
+                                        },
+                                        ensure_ascii=False,
+                                    ),
+                                },
+                            ],
+                            'options': candidate['options'],
+                            **candidate['extra'],
+                        },
+                        timeout=75 if candidate['route'] == 'secondary' else 120,
+                    )
+                    if not isinstance(result, dict) or result.get('error') or result.get('done_reason') == 'length':
+                        raise ValueError()
+                    data = json.loads(result['message']['content'])
+                    text, citations, verdict = data['answer'], data['sources'], data['verdict']
+                    if (not isinstance(text, str) or not 5 <= len(text) <= 1200 or clean_text(text) != text
+                            or re.search(r'<(?:/?think)|<analysis', text, re.I)
+                            or verdict not in {'confirmed', 'refuted', 'unclear'}
+                            or not isinstance(citations, list) or not 1 <= len(citations) <= 3
+                            or (control == 'concise' and len(text.split()) > 45)
+                            or any(type(x) is not int or not 1 <= x <= len(rows) for x in citations)):
+                        raise ValueError()
+                    self.last_route = candidate['route']
+
+                    logger.info(
+                        "AI route task=factcheck route=%s model=%s elapsed=%.3fs",
+                        candidate['route'],
+                        candidate['model'],
+                        time.monotonic() - attempt_started,
+                    )
+
+                    break
+
+                except (APIError, ValueError, TypeError, KeyError) as exc:
+                    logger.warning(
+                        "AI route failed task=factcheck route=%s error=%s",
+                        candidate['route'],
+                        type(exc).__name__,
+                    )
+
+            else:
+                raise FactError('invalid_or_unavailable_answer')
+
         finally:
-            self.last_timings['model_seconds'] = round(time.monotonic() - started, 3)
+            self.last_timings['model_seconds'] = round(
+                time.monotonic() - started, 3
+            )
         text = parody_text(text)
         if len(text) < 5:
             raise FactError('empty_answer')

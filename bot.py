@@ -34,6 +34,7 @@ from conversation import (BOT_ALIASES, ambiguous_subject, amendment_request, ban
 from learning import LearningStore, LEARNING_COMMANDS, correction_request
 from participants import ParticipantStore, PARTICIPANT_COMMANDS, participant_request
 from fact_check import FactChecker, FactError
+from explicit_search import explicit_search_request
 from inference import record_generation, runner_options
 from quality_report import init_quality, record_quality, quality_report
 from goal_videos import GoalVideos
@@ -639,6 +640,15 @@ class Bot:
         self.store = store or Store(STATE / 'bot.sqlite3')
         self.jobs = queue.Queue(maxsize=4)
         self.utility_jobs = queue.Queue(maxsize=4)
+        self.analytics_jobs = queue.Queue(maxsize=4)
+
+        import os
+        self.parallel_queues = os.environ.get(
+            'BUBUS_AI_PARALLEL_QUEUES', '0'
+        ).strip().lower() in ('1', 'true', 'yes', 'on')
+
+        self.active_analytics = False
+        self.analytics_kind = None
         self.services = ChatServices()
         self.fact_checker = FactChecker()
         self.football = Football(self.store)
@@ -719,7 +729,7 @@ class Bot:
                     self.record_skip(chat_id, 'request_cooldown')
                     return False
             try:
-                target_queue = self.utility_jobs if utility and utility['kind'] not in ('summary', 'factcheck') else self.jobs
+                target_queue = self.select_job_queue(utility)
                 thoughtful = not (automatic or utility or random_quote) and (force_thoughtful or thoughtful_request(text))
                 job = {'chat_id': chat_id, 'text': clean_text(text)[:2000 if thoughtful else 1000],
                                      'reply_to': reply_to, 'automatic': automatic,
@@ -1063,6 +1073,7 @@ class Bot:
                         f'Попыток сегодня: автоматически {counts.get("automatic", 0)}/5; по обращению {counts.get("manual", 0)} (без дневного лимита)\n'
                         f'В очереди: {self.jobs.qsize()}; обработка: {"идёт" if self.active_job else "нет"}\n'
                         f'Курсы/погода: в очереди {self.utility_jobs.qsize()}; обработка: {"идёт" if self.active_utility else "нет"}\n'
+                        f'Аналитическая очередь: {"включена" if self.parallel_queues else "выключена"}; ожидают: {self.analytics_jobs.qsize()}; обработка: {self.analytics_kind or "нет"}\n'
                         f'Пауза между обращениями: {pause} сек.\n'
                         f'Последнее обращение в группе: {seen_text}\nПоследний пропуск: {skip_text}\n'
                         f'Модель: {self.config["model"]}\n'
@@ -1106,6 +1117,26 @@ class Bot:
             utility = prediction_request(argument, command, addressed=addressed, context=prediction_context)
         if not utility:
             utility = football_request(argument, command, addressed=addressed)
+        if not utility and command in ('', '/bubus'):
+            utility = explicit_search_request(
+                argument,
+                addressed=addressed or command == '/bubus',
+            )
+
+            if utility and utility.get('explicit_lookup'):
+                query = utility['query']
+
+                if (self.store.participant_profiles(chat_id, query)
+                        or self.store.memories(chat_id, query, limit=1)):
+                    utility = {
+                        'kind': 'fixed',
+                        'text': 'личную информацию из чата в интернет отправлять не буду',
+                    }
+                else:
+                    LOG.info(
+                        'Распознана явная команда веб-поиска; question=%s',
+                        utility.get('question', False),
+                    )
         if not utility:
             utility = participant_request(argument, command)
         if not utility and not command and (reply_to_bot or (dialogue_id and followup and self.store.answer_mode(chat_id,dialogue_id)=='football')):
@@ -1135,7 +1166,8 @@ class Bot:
             utility = service_request(argument, command, self.store.get('currencies'))
         from visual_context import request as visual_request
         visual = visual_request(message, addressed or command == '/bubus' or bool(re.match(r'^\s*(?:бубус|бубс|володька|володя)\b', text, re.I)))
-        if visual and command in ('', '/bubus'):
+        if (visual and command in ('', '/bubus')
+                and (utility or {}).get('kind') not in ('factcheck', 'fixed')):
             utility = visual
             argument = argument or 'Что на картинке или стикере?'
         if private or command in ('/bubus', '/more') or mentioned or reply_to_bot or called or utility or question_call or (session_id and followup) or pending_followup or control_call:
@@ -1392,7 +1424,24 @@ class Bot:
         started = time.monotonic()
         result = None
         try:
-            result = http_json(self.config['ollama_url'] + '/api/chat', payload, timeout=timeout)
+            from inference_telemetry import measured_call
+
+            kind = (job.get('utility') or {}).get('kind')
+
+            if kind == 'football_prediction':
+                task = 'prediction'
+            elif job.get('automatic'):
+                task = 'activity'
+            elif self.is_thoughtful(job):
+                task = 'thoughtful'
+            else:
+                task = 'dialogue'
+
+            result = measured_call(
+                task, 'primary', http_json,
+                self.config['ollama_url'] + '/api/chat',
+                payload, timeout=timeout,
+            )
             return result
         finally:
             record_generation(job, result, time.monotonic() - started, payload['options']['num_ctx'])
@@ -1721,7 +1770,15 @@ class Bot:
                     answer = link_reader.answer(self.config, utility, job['text'],
                         personal=personal_memory.context(self.store, chat_id, job.get('user_id'), job['text']))
                 elif utility['kind'] == 'factcheck':
-                    if utility.get('automatic_lookup'):
+                    if utility.get('explicit_lookup'):
+                        answer = self.fact_checker.answer(
+                            utility['query'],
+                            self.config,
+                            profile_for_request(utility['query']),
+                            question=utility.get('question', False),
+                            control=job.get('response_control'),
+                        )
+                    elif utility.get('automatic_lookup'):
                         answer = self.fact_checker.answer(utility['query'], self.config,
                                                           profile_for_request(utility['query']), question=True,
                                                           control=job.get('response_control'))
@@ -1891,6 +1948,52 @@ class Bot:
                 return send_id
             time.sleep(0.1)
 
+    def select_job_queue(self, utility):
+        kind = (utility or {}).get('kind')
+
+        if self.parallel_queues and kind in (
+            'summary', 'factcheck', 'links'
+        ):
+            return self.analytics_jobs
+
+        if utility and kind not in ('summary', 'factcheck'):
+            return self.utility_jobs
+
+        return self.jobs
+
+    def analytics_worker(self):
+        while True:
+            job = self.analytics_jobs.get()
+
+            try:
+                self.active_analytics = True
+                self.analytics_kind = (
+                    job.get('utility') or {}
+                ).get('kind')
+
+                LOG.info(
+                    'Начата аналитическая обработка; сервис=%s',
+                    self.analytics_kind,
+                )
+
+                self.process_job(job)
+
+            except Exception as error:
+                LOG.error(
+                    'Аналитическое задание не выполнено: %s',
+                    type(error).__name__,
+                )
+
+            finally:
+                self.analytics_kind = None
+                self.active_analytics = False
+
+                if job['automatic']:
+                    with self.lock:
+                        self.auto_pending = False
+
+                self.analytics_jobs.task_done()
+
     def utility_worker(self):
         while True:
             job = self.utility_jobs.get()
@@ -2011,6 +2114,15 @@ class Bot:
         self.telegram.call('setMyCommands', commands=[{'command': cmd[1:], 'description': desc} for cmd, desc in COMMANDS])
         threading.Thread(target=self.worker, daemon=True).start()
         threading.Thread(target=self.utility_worker, daemon=True).start()
+
+        if self.parallel_queues:
+            threading.Thread(
+                target=self.analytics_worker,
+                daemon=True,
+                name='bubus-analytics',
+            ).start()
+
+            LOG.info('Независимая аналитическая очередь включена')
         threading.Thread(target=self.scheduler, daemon=True).start()
         from football_daily import worker as football_daily_worker
         threading.Thread(target=football_daily_worker, args=(self,), daemon=True).start()

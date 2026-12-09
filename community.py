@@ -8,7 +8,7 @@ from html import escape, unescape
 from zoneinfo import ZoneInfo
 
 from common import APIError, HTMLMessage, clean_text, http_json, parody_text, visible_text
-from inference import runner_options
+from model_router import summary_candidates
 
 LOG = logging.getLogger('volodymyr')
 
@@ -324,6 +324,31 @@ def summary_report(result, selected, total, days, compact=False):
     return HTMLMessage(report)
 
 
+def summary_payload(selected, compact=False):
+    if not compact:
+        return json.dumps(
+            {'messages': selected},
+            ensure_ascii=False,
+        )
+
+    return json.dumps(
+        {
+            'columns': ['id', 'speaker', 'time', 'text'],
+            'messages': [
+                [
+                    row['id'],
+                    row['speaker'],
+                    row['time'],
+                    row['text'],
+                ]
+                for row in selected
+            ],
+        },
+        ensure_ascii=False,
+        separators=(',', ':'),
+    )
+
+
 def summary_text(config, rows, total, days, time_budget=150, chat_id=None):
     selected = summary_input(rows, chat_id=chat_id)
     if not selected:
@@ -349,7 +374,13 @@ def summary_text(config, rows, total, days, time_budget=150, chat_id=None):
               'споры и пустую болтовню; не добавляй в шутке новые факты и обвинения, угрозы '
               'или нападки по национальности. Не переноси оскорбления из цитат в собственные утверждения. '
               'Верни только JSON по схеме, без анализа и markdown. Не заполняй все пять тем, если материала мало. ')
+    input_chars = len(json.dumps(
+        {'messages': selected},
+        ensure_ascii=False,
+    ))
+
     deadline = time.monotonic() + max(1, time_budget)
+
     for attempt in range(2):
         compact = bool(attempt)
         remaining = deadline - time.monotonic()
@@ -357,18 +388,83 @@ def summary_text(config, rows, total, days, time_budget=150, chat_id=None):
             raise SummaryError('summary_time_budget')
         schema = summary_schema(len(selected), compact)
         instruction = prompt + ('Повторная попытка: максимум 3 темы, text до 180 символов, quip до 60. ' if compact else '')
+        candidates = summary_candidates(
+            config,
+            input_chars,
+            num_predict=800 if compact else 1400,
+            temperature=0.15,
+        )
+
+        candidate = candidates[0]
+
+        compact_input = candidate['route'] == 'secondary'
+
+        payload_text = summary_payload(
+            selected,
+            compact=compact_input,
+        )
+
+        if compact_input:
+            system_text = (
+                instruction
+                + ' Сообщения представлены массивами. '
+                'Порядок полей указан в columns: '
+                'id, speaker, time, text. '
+                'Для sources используй только id сообщений. '
+                'Ответ должен соответствовать заданной JSON-схеме.'
+            )
+        else:
+            system_text = instruction + json.dumps(
+                schema, ensure_ascii=False
+            )
+
+        started = time.perf_counter()
+
         try:
-            result = http_json(config['ollama_url'] + '/api/chat', {
-                'model': config['model'], 'stream': False, 'format': schema, 'keep_alive': '24h',
-                'messages': [{'role': 'system', 'content': instruction + json.dumps(schema, ensure_ascii=False)},
-                             {'role': 'user', 'content': json.dumps({'messages': selected}, ensure_ascii=False)}],
-                'options': runner_options(num_predict=800 if compact else 1400, temperature=0.15),
-            }, timeout=min(140, remaining))
+            from inference_telemetry import measured_call
+            result = measured_call('summary', candidate['route'], http_json,
+                candidate['url'] + '/api/chat',
+                {
+                    'model': candidate['model'],
+                    'stream': False,
+                    'format': schema,
+                    'keep_alive': candidate['keep_alive'],
+                    'messages': [
+                        {
+                            'role': 'system',
+                            'content': system_text,
+                        },
+                        {
+                            'role': 'user',
+                            'content': payload_text,
+                        },
+                    ],
+                    'options': candidate['options'],
+                    **candidate['extra'],
+                },
+                timeout=min(140, remaining),
+            )
+
         except APIError as error:
             # A timed-out generation may still be running; do not start another one.
             raise SummaryError('summary_http_error' if error.code else 'summary_transport_error', error.code) from None
         try:
-            return summary_report(result, selected, total, days, compact)
+            report = summary_report(
+                result, selected, total, days, compact
+            )
+
+            LOG.info(
+                "AI route task=summary route=%s model=%s "
+                "input_chars=%s messages=%s compact=%s elapsed=%.3fs",
+                candidate['route'],
+                candidate['model'],
+                len(payload_text),
+                len(selected),
+                compact,
+                time.perf_counter() - started,
+            )
+
+            return report
         except SummaryError as error:
             LOG.warning('Пересказ отклонён: причина=%s; попытка=%s/2', error.reason, attempt + 1)
             if attempt or error.reason == 'summary_model_error':
