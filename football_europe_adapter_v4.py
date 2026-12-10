@@ -64,10 +64,25 @@ def load_all(source_dir=None, leagues=None):
 
     corroborated = 0
     provider_only = 0
+    quarantined_provider = 0
 
     for match_id, match in laliga.items():
 
         score = provider.get(match_id)
+
+        if (
+            match["state_status"] == "QUARANTINED"
+            and match.get("quarantine_reason")
+                == "result_calendar_date_mismatch"
+        ):
+            if score is not None:
+                quarantined_provider += 1
+
+            print(
+                f"PROVIDER QUARANTINE RETAINED: "
+                f"LaLiga match={match_id}"
+            )
+            continue
 
         if match["state_status"] == "RESULT_REPORTED":
 
@@ -130,7 +145,7 @@ def load_all(source_dir=None, leagues=None):
             provider_only += 1
 
     require(
-        corroborated + provider_only
+        corroborated + provider_only + quarantined_provider
         == len(provider),
         "Provider result coverage mismatch",
     )

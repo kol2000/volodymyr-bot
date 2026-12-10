@@ -171,14 +171,27 @@ def load_csv_results(league, fixtures, source_dir=None):
             "%d/%m/%Y",
         ).date()
 
-        require(
-            result_date
-            == date.fromisoformat(
-                fixture["date"]
-            ),
-            f"{league}: result/calendar "
-            f"date mismatch: {match_id}",
-        )
+        if result_date != date.fromisoformat(fixture["date"]):
+            if league != "LaLiga":
+                raise RuntimeError(
+                    f"{league}: result/calendar date mismatch: {match_id}"
+                )
+
+            print(
+                f"RESULT QUARANTINED: {league} "
+                f"match={match_id} "
+                f"{home} - {away}; "
+                f"calendar={fixture['date']}; "
+                f"csv={result_date.isoformat()}"
+            )
+
+            results[match_id] = {
+                "quarantine_reason": "result_calendar_date_mismatch",
+                "csv_date": result_date.isoformat(),
+                "calendar_date": fixture["date"],
+            }
+
+            continue
 
         require(
             result_date <= now,
@@ -234,6 +247,18 @@ def load_all(source_dir=None, leagues=None):
             entry = csv_results.get(
                 match["match_id"]
             )
+
+            if entry is not None and entry.get("quarantine_reason"):
+                match["state_status"] = "QUARANTINED"
+                match["finished"] = None
+                match["home_score"] = None
+                match["away_score"] = None
+                match["result_source"] = None
+                match["result_date"] = None
+                match["quarantine_reason"] = entry["quarantine_reason"]
+                match["quarantine_csv_date"] = entry["csv_date"]
+                match["quarantine_calendar_date"] = entry["calendar_date"]
+                continue
 
             if entry is None:
 
