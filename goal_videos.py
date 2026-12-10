@@ -147,6 +147,9 @@ def parse_channel(html, channel, skipped=None):
             continue
         own = list(own_post_nodes(post))
         bodies = [n for n in own if n.has('tgme_widget_message_text')]
+        unique_captions = {
+            n.text().strip() for n in bodies
+        }
         times = [n.attrs['datetime'] for n in own if n.tag == 'time' and n.attrs.get('datetime')]
         videos = [n.attrs.get('src', '') for n in own if n.tag == 'video']
         if not bodies or len(set(times)) != 1:
@@ -160,7 +163,7 @@ def parse_channel(html, channel, skipped=None):
                 continue
             # Multi-goal albums/compilations cannot be assigned to one goal safely.
             reason = ('protected_post' if post.attrs.get('data-protected') in ('1', 'true') else
-                      'ambiguous_caption' if len(bodies) != 1 else
+                      'ambiguous_caption' if len(unique_captions) != 1 else
                       'multiple_videos' if sum(n.has('grouped_media_wrap') for n in own) > 1 else
                       'public_media_too_big' if not videos and any('Media is too big' in n.text() for n in own if n.has('message_media_not_supported_label')) else
                       'no_native_video' if not videos else
@@ -1079,7 +1082,15 @@ class GoalVideos:
             db.execute('DELETE FROM goal_video_jobs WHERE created<?', (now - 30 * 86400,))
             db.execute('DELETE FROM goal_video_used WHERE created<?', (now - 30 * 86400,))
             db.execute('DELETE FROM goal_video_diagnostics WHERE checked<?', (now - 30 * 86400,))
-            rows = db.execute("SELECT * FROM goal_video_jobs WHERE status='pending' ORDER BY created LIMIT 30").fetchall()
+            rows = db.execute(
+                "SELECT j.* FROM goal_video_jobs j "
+                "LEFT JOIN goal_video_diagnostics d "
+                "ON j.chat_id=d.chat_id "
+                "AND j.message_id=d.message_id "
+                "WHERE j.status='pending' "
+                "ORDER BY COALESCE(d.checked,0), "
+                "j.created,j.message_id LIMIT 30"
+            ).fetchall()
         current = []
         for row in rows:
             if self.current(row, allowed):
