@@ -5,7 +5,7 @@ import time
 import threading
 import urllib.request
 
-from datetime import datetime
+from datetime import datetime, date
 from html.parser import HTMLParser
 from urllib.parse import urlsplit
 
@@ -67,9 +67,13 @@ class JsonLDParser(HTMLParser):
                 pass
 
 
-def fetch_calendar():
+def fetch_calendar(day=None):
+    if day is not None and type(day) is not date:
+        raise ValueError("Invalid calendar date")
+
+    url = URL if day is None else URL + day.isoformat() + "/"
     request = urllib.request.Request(
-        URL,
+        url,
         headers={
             "User-Agent": "BubusResearch/1.0",
             "Accept": "text/html"
@@ -255,3 +259,33 @@ class CalendarCache:
                 )
 
             return list(self.matches)
+
+
+class DatedCalendar:
+
+    def __init__(self, fetcher=fetch_calendar, clock=time.time):
+        self.fetch = fetcher
+        self.clock = clock
+        self.caches = {}
+        self.lock = threading.Lock()
+
+    def __call__(self, day):
+        if type(day) is not date:
+            raise ValueError("Invalid calendar date")
+
+        with self.lock:
+            self.caches = {
+                d: cache
+                for d, cache in self.caches.items()
+                if abs((d - day).days) <= 2
+            }
+
+            if day not in self.caches:
+                self.caches[day] = CalendarCache(
+                    fetcher=lambda: self.fetch(day),
+                    clock=self.clock
+                )
+
+            cache = self.caches[day]
+
+        return cache()

@@ -8,7 +8,7 @@ from datetime import datetime
 from live_football import Match, FootballError, PREFIX, MOSCOW
 from football_policy import excluded_competition
 from sports_shadow import fetch_match
-from sports_calendar import CalendarCache
+from sports_calendar import DatedCalendar
 from sports_source import parse_match
 from sports_identity import same_match
 from sports_fallback import select_fallback
@@ -29,9 +29,10 @@ class SportsScoreboard:
         self.clock = clock
         self.calendar = (
             calendar if calendar is not None
-            else CalendarCache(clock=clock)
+            else DatedCalendar(clock=clock)
         )
         self.fetch = fetcher
+        self.dated_calendar = calendar is None
         self.follow_updates = False
         self.last_error = ""
 
@@ -127,7 +128,11 @@ class SportsScoreboard:
                 )
 
         try:
-            calendar = self.calendar()
+            calendar = (
+                self.calendar(day)
+                if self.dated_calendar
+                else self.calendar()
+            )
 
         except Exception as error:
             calendar = []
