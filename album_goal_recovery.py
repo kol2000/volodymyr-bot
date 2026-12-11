@@ -41,6 +41,44 @@ Return JSON only.
 """
 
 
+
+def bounded_download(url, source):
+    import time
+    import sys
+
+    started = time.monotonic()
+
+    print("DOWNLOAD START:", source, flush=True)
+
+    result = subprocess.run(
+        [
+            sys.executable, "-B", "-c",
+            "import sys; "
+            "from attach_match_album import download_album_clip; "
+            "sys.stdout.buffer.write(download_album_clip(sys.argv[1], sys.argv[2]))",
+            url, source
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        timeout=30,
+        check=True
+    )
+
+    data = result.stdout
+
+    if not data:
+        raise RuntimeError("Empty video")
+
+    print(
+        "DOWNLOAD OK:", source,
+        "| MB:", round(len(data)/1048576, 2),
+        "| seconds:", round(time.monotonic()-started, 2),
+        flush=True
+    )
+
+    return data
+
+
 def extract_frames(video, directory):
     frames = []
 
@@ -49,7 +87,7 @@ def extract_frames(video, directory):
         target.unlink(missing_ok=True)
 
         command = [
-            "ffmpeg", "-v", "error", "-y",
+            "ffmpeg", "-nostdin", "-v", "error", "-y",
             "-ss", str(second),
             "-i", str(video),
             "-frames:v", "1",
@@ -161,7 +199,7 @@ def analyze(source, output, endpoint):
             report["clips"].append(record)
 
             try:
-                data = download_album_clip(
+                data = bounded_download(
                     url, f"{channel}/{post_id}"
                 )
 
@@ -299,7 +337,7 @@ def enrich_scoreboards(root, endpoint=ENDPOINT):
 
             try:
                 subprocess.run([
-                    "ffmpeg", "-v", "error", "-y",
+                    "ffmpeg", "-nostdin", "-v", "error", "-y",
                     "-i", str(source),
                     "-vf", "crop=iw*0.40:ih*0.25:0:0,scale=1280:-2",
                     "-frames:v", "1",
