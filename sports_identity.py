@@ -31,6 +31,15 @@ COMPETITIONS = {
 
 
 def competition_key(value):
+
+    import re as _re
+
+    if _re.fullmatch(
+        r"премьер-лига англия \(апл\)(?: \d{4}/\d{4})?",
+        " ".join(str(value).casefold().split())
+    ):
+        return "epl"
+
     value = " ".join(
         value.casefold().split()
     )
