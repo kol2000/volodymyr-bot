@@ -220,10 +220,27 @@ class CalendarCache:
                 self.attempted = now
 
                 try:
-                    self.matches = parse_calendar(
+                    fresh = parse_calendar(
                         self.fetch()
                     )
-                    self.checked = self.clock()
+
+                    observed = self.clock()
+
+                    retained = {
+                        (m.url, m.kickoff): m
+                        for m in self.matches
+                        if 0 <= observed - m.kickoff < 6 * 3600
+                    }
+
+                    for match in fresh:
+                        retained[(match.url, match.kickoff)] = match
+
+                    self.matches = sorted(
+                        retained.values(),
+                        key=lambda m: (m.kickoff, m.id)
+                    )
+
+                    self.checked = observed
                     self.last_error = ""
 
                 except Exception as error:
