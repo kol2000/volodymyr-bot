@@ -1,6 +1,7 @@
 """Conservative cross-provider football match identity."""
 
 from dataclasses import replace
+import re
 from soccer365_football import live_identity
 
 COMPETITIONS = {
@@ -33,6 +34,7 @@ def competition_key(value):
     value = " ".join(
         value.casefold().split()
     )
+    value = re.sub(r"\s+\d{4}/\d{4}$", "", value)
     return COMPETITIONS.get(value)
 
 
