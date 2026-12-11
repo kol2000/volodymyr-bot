@@ -837,6 +837,15 @@ class Football:
         if any((row.get('status') in ACTIVE | {'scheduled'} or staged is not None and row.get('status') == FINISHED) and 0 <= now - row.get('kickoff', 0) < 6 * 3600
                and datetime.fromtimestamp(row['kickoff'], MOSCOW).date() < day for row in seen.values()):
             days.insert(0, day - timedelta(days=1))
+        if (
+            getattr(self.source, 'follow_previous_day', False)
+            and datetime.fromtimestamp(now, MOSCOW).hour < 6
+        ):
+            yesterday = day - timedelta(days=1)
+
+            if yesterday not in days:
+                days.insert(0, yesterday)
+
         snapshots = []
         errors = []
         successful_days = 0

@@ -20,6 +20,7 @@ LOG = logging.getLogger("volodymyr")
 class SportsScoreboard:
 
     name = "ФНК + Soccer365 + Sports.ru"
+    follow_previous_day = True
 
     def __init__(
         self, store, primary, clock=time.time,
