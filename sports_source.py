@@ -69,8 +69,14 @@ def parse_match(html, expected=None, now=None):
 
     # Only verified live periods are accepted.
     if status == "live":
-        if raw.get("periodId") not in (
+        period = raw.get("periodId")
+
+        if period == "HALF_TIME":
+            status = "break"
+
+        elif period not in (
             "FIRST_HALF",
+            "SECOND_HALF",
         ):
             status = "unknown"
 
@@ -121,6 +127,12 @@ def parse_match(html, expected=None, now=None):
             complete = False
             break
 
+        expected_team = "home" if delta == (1, 0) else "away"
+
+        if event.get("team") != expected_team:
+            complete = False
+            break
+
         player = (
             event.get("goalScorer") or {}
         ).get("name")
@@ -168,17 +180,21 @@ def parse_match(html, expected=None, now=None):
 
         previous = after
 
-    if status in ("live", "finished"):
+    if status in ("live", "break", "finished"):
         if previous != (hs, aws):
             complete = False
 
-    if not complete or status not in ("live", "finished"):
+    if status in ("live", "break", "finished") and not complete:
+        raise FootballError("sports_inconsistent_score_timeline")
+
+    if status not in ("live", "break", "finished"):
         goals = []
 
     labels = {
         "scheduled": "Не начался",
         "finished": "Завершён",
         "live": "Идёт матч",
+        "break": "Перерыв",
         "unknown": "Статус не подтверждён"
     }
 
