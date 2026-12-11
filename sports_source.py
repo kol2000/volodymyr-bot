@@ -11,6 +11,7 @@ from sports_ssr import extract_match_state
 STATUS_MAP = {
     "NOT_STARTED": "scheduled",
     "CLOSED": "finished",
+    "LIVE": "live",
 }
 
 SOURCE = "Sports.ru"
@@ -65,6 +66,13 @@ def parse_match(html, expected=None, now=None):
     status = STATUS_MAP.get(
         raw["matchStatus"], "unknown"
     )
+
+    # Only verified live periods are accepted.
+    if status == "live":
+        if raw.get("periodId") not in (
+            "FIRST_HALF",
+        ):
+            status = "unknown"
 
     score = raw["scores"]
 
@@ -154,22 +162,23 @@ def parse_match(html, expected=None, now=None):
             score=after,
             minute=minute_text,
             player=player,
-            kind="",
+            kind="goal",
             description=""
         ))
 
         previous = after
 
-    if status == "finished":
+    if status in ("live", "finished"):
         if previous != (hs, aws):
             complete = False
 
-    if not complete or status != "finished":
+    if not complete or status not in ("live", "finished"):
         goals = []
 
     labels = {
         "scheduled": "Не начался",
         "finished": "Завершён",
+        "live": "Идёт матч",
         "unknown": "Статус не подтверждён"
     }
 
