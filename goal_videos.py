@@ -355,6 +355,24 @@ def named(text, name):
     return any(' ' + v + ' ' in ' ' + text + ' ' for v in normalized if len(v) >= 3)
 
 
+
+def scorer_named(normalized, player):
+    names = norm(player).split()
+    if not names:
+        return False
+
+    surname = names[-1]
+    variants = {surname}
+
+    if surname in (norm("Куанса"), norm("Куансах")):
+        variants.update(("quansah", norm("Quanşah")))
+
+    return any(
+        len(v) >= 4 and v in normalized.split()
+        for v in variants
+    )
+
+
 def minute_values(text):
     values = []
     for match in re.finditer(r'(?<!\d)(\d{1,3})(?:\s*\+\s*(\d{1,2}))?\s*(?:[′’\x27`]|(?:-?[йяюе]?\s*)?минут\w*)', text, re.I):
@@ -869,8 +887,7 @@ def goal_match_reason(clip, job, now):
     teams = int(named(normalized, job['home'])) + int(named(normalized, job['away']))
     minutes = minute_values(text)
     target_minute = next(iter(minute_values(job['goal']['minute'])), None)
-    surname = norm(job['goal']['player']).split()[-1:]
-    scorer = bool(surname and len(surname[0]) >= 4 and surname[0] in normalized.split())
+    scorer = scorer_named(normalized, job['goal']['player'])
     if minutes and (target_minute is None or minutes != {target_minute}):
         # Sources sometimes label the elapsed/started minute differently. Accept
         # only a one-minute difference with both teams AND the exact goal score.
@@ -878,8 +895,7 @@ def goal_match_reason(clip, job, now):
         if not (target_minute is not None and len(minutes) == 1 and teams == 2
                 and scores == {target} and abs(next(iter(minutes)) - target_minute) <= tolerance):
             return 'minute_mismatch'
-    surname = norm(job['goal']['player']).split()[-1:]
-    scorer = bool(surname and len(surname[0]) >= 4 and surname[0] in normalized.split())
+    scorer = scorer_named(normalized, job['goal']['player'])
     cue = bool(re.search(r'гол|go+a+l|qol|сравнял|удвоил|выводит.*вперед|вывел.*впер[её]д', text))
     matched = ((teams == 2 and (scores or minutes)) or
                (teams >= 1 and scorer and (scores or minutes)) or
