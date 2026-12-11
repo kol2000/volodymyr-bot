@@ -655,6 +655,18 @@ class Bot:
         self.analytics_jobs = queue.Queue(maxsize=4)
 
         import os
+        self.archive_enabled = os.environ.get(
+            'BUBUS_MEDIA_ARCHIVE', '0'
+        ).strip().lower() in ('1', 'true', 'yes', 'on')
+
+        self.archive_root = (
+            Path(self.store.path).parent / 'media_archive'
+        ) if self.archive_enabled else None
+
+        self.archive_database = (
+            self.archive_root / 'database/archive.sqlite3'
+        ) if self.archive_enabled else None
+
         self.parallel_queues = os.environ.get(
             'BUBUS_AI_PARALLEL_QUEUES', '0'
         ).strip().lower() in ('1', 'true', 'yes', 'on')
@@ -918,6 +930,20 @@ class Bot:
         message = update.get('message')
         if not message:
             return
+
+        if self.archive_enabled:
+            try:
+                from archive_live import capture as archive_capture
+                archive_capture(
+                    message,
+                    self.store.get('chat_id'),
+                    self.archive_database
+                )
+            except Exception as error:
+                LOG.warning(
+                    'Archive capture failed: %s',
+                    type(error).__name__
+                )
         # The service-message sender can be an inviter, including another bot.
         # Match the joining member, never the sender or the displayed name.
         if message.get('new_chat_members'):
@@ -2136,6 +2162,33 @@ class Bot:
         if self.telegram.call('getWebhookInfo').get('url'):
             raise APIError('У этого токена уже настроен webhook; нужен отдельный бот')
         self.telegram.call('setMyCommands', commands=[{'command': cmd[1:], 'description': desc} for cmd, desc in COMMANDS])
+        if self.archive_enabled:
+            try:
+                from archive_live import initialize_live
+                from archive_download import worker as archive_worker
+
+                initialize_live(self.archive_database)
+
+                threading.Thread(
+                    target=archive_worker,
+                    args=(
+                        self.telegram,
+                        self.archive_database,
+                        self.archive_root
+                    ),
+                    daemon=True,
+                    name='bubus-archive-download'
+                ).start()
+
+                LOG.info('Local media archive enabled')
+
+            except Exception as error:
+                self.archive_enabled = False
+                LOG.warning(
+                    'Archive disabled after startup error: %s',
+                    type(error).__name__
+                )
+
         threading.Thread(target=self.worker, daemon=True).start()
         threading.Thread(target=self.utility_worker, daemon=True).start()
 
