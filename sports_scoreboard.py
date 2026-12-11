@@ -1,0 +1,219 @@
+"""Optional third football source with conservative fallback."""
+
+import logging
+import time
+
+from datetime import datetime
+
+from live_football import Match, FootballError, PREFIX, MOSCOW
+from football_policy import excluded_competition
+from sports_shadow import calendar_matches, fetch_match
+from sports_source import parse_match
+from sports_identity import same_match
+from sports_fallback import select_fallback
+
+LOG = logging.getLogger("volodymyr")
+
+
+class SportsScoreboard:
+
+    name = "ФНК + Soccer365 + Sports.ru"
+
+    def __init__(
+        self, store, primary, clock=time.time,
+        calendar=calendar_matches, fetcher=fetch_match
+    ):
+        self.store = store
+        self.primary = primary
+        self.clock = clock
+        self.calendar = calendar
+        self.fetch = fetcher
+        self.follow_updates = False
+        self.last_error = ""
+
+    def prediction_matches(self, day, query=""):
+        return self.primary.prediction_matches(day, query)
+
+    def known_matches(self, day):
+        result = {}
+
+        for key in (
+            "fnk_selection",
+            "soccer365_selection"
+        ):
+            for row in self.store.get(PREFIX + key, []):
+                try:
+                    match = Match(**row)
+
+                    if datetime.fromtimestamp(
+                        match.kickoff, MOSCOW
+                    ).date() == day:
+                        result[match.id] = match
+
+                except (TypeError, ValueError):
+                    continue
+
+        return list(result.values())
+
+    def day(self, day):
+        now = self.clock()
+        errors = []
+
+        self.primary.follow_updates = self.follow_updates
+
+        try:
+            primary, checked = self.primary.day(day)
+
+            if getattr(self.primary, "last_error", ""):
+                errors.append(self.primary.last_error)
+
+        except FootballError as error:
+            primary = []
+            checked = now
+            errors.append(str(error))
+
+        result = {match.id: match for match in primary}
+
+        originals = self.known_matches(day)
+
+        chat = self.store.get("chat_id")
+
+        seen = self.store.get(
+            PREFIX + f"seen:{chat}", {}
+        )
+
+        # Reject regressions when a primary provider returns.
+        for match_id, match in list(result.items()):
+            previous = seen.get(match_id)
+
+            if not previous:
+                continue
+
+            old = previous.get("score")
+            current = [match.home_score, match.away_score]
+
+            regression = (
+                previous.get("status") == "finished"
+                and match.status != "finished"
+            )
+
+            if (
+                previous.get("status") in (
+                    "live", "break", "finished"
+                )
+                and match.status in ("scheduled", "unknown")
+            ):
+                regression = True
+
+            if (
+                isinstance(old, (list, tuple))
+                and len(old) == 2
+                and all(type(n) is int for n in old)
+                and all(type(n) is int for n in current)
+                and any(a < b for a, b in zip(current, old))
+            ):
+                regression = True
+
+            if regression and not match.cancellations:
+                result.pop(match_id)
+                errors.append("primary_regression")
+                LOG.warning(
+                    "Primary regression suppressed: %s",
+                    match_id
+                )
+
+        try:
+            calendar = self.calendar()
+
+        except Exception as error:
+            calendar = []
+            errors.append("sports_calendar_" + type(error).__name__)
+
+        for candidate in calendar:
+
+            if datetime.fromtimestamp(
+                candidate.kickoff, MOSCOW
+            ).date() != day:
+                continue
+
+            if not 0 <= now - candidate.kickoff < 6 * 3600:
+                continue
+
+            if excluded_competition(candidate.competition):
+                continue
+
+            # Never duplicate a match already supplied
+            # by either primary provider.
+            if any(
+                same_match(candidate, match)
+                for match in result.values()
+            ):
+                continue
+
+            candidates = [
+                match for match in originals
+                if same_match(candidate, match)
+            ]
+
+            if len(candidates) != 1:
+                continue
+
+            original = candidates[0]
+
+            if original.id in result:
+                continue
+
+            if excluded_competition(original.competition):
+                continue
+
+            try:
+                html = self.fetch(candidate.url)
+
+                incoming = parse_match(
+                    html, now=self.clock()
+                )
+
+                if not same_match(candidate, incoming):
+                    raise FootballError(
+                        "sports_calendar_identity_mismatch"
+                    )
+
+                mapped, reason = select_fallback(
+                    incoming,
+                    original,
+                    seen.get(original.id),
+                    self.clock()
+                )
+
+                if mapped is None:
+                    LOG.info(
+                        "Sports.ru skipped: %s %s",
+                        original.id, reason
+                    )
+                    continue
+
+                result[original.id] = mapped
+
+                checked = max(checked, mapped.checked)
+
+                LOG.info(
+                    "Sports.ru fallback: %s %s %s:%s",
+                    mapped.id, reason,
+                    mapped.home_score,
+                    mapped.away_score
+                )
+
+            except Exception as error:
+                errors.append(
+                    "sports_match_" + type(error).__name__
+                )
+
+        self.last_error = "; ".join(sorted(set(errors)))
+
+        if not result and errors:
+            raise FootballError(self.last_error)
+
+        return sorted(
+            result.values(),
+            key=lambda m: (m.kickoff, m.id)
+        ), checked

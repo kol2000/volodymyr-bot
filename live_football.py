@@ -745,6 +745,15 @@ class Football:
         if source is None:
             from soccer365_football import SupplementedScoreboard
             source = SupplementedScoreboard(store, clock=clock)
+
+            import os
+            if os.environ.get(
+                'BUBUS_SPORTS_FALLBACK', '0'
+            ).strip().lower() in ('1', 'true', 'yes', 'on'):
+                from sports_scoreboard import SportsScoreboard
+                source = SportsScoreboard(
+                    store, source, clock=clock
+                )
         self.store, self.source, self.clock = store, source, clock
         self.lock = threading.Lock()
         self.first_poll = True
