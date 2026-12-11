@@ -7,7 +7,8 @@ from datetime import datetime
 
 from live_football import Match, FootballError, PREFIX, MOSCOW
 from football_policy import excluded_competition
-from sports_shadow import calendar_matches, fetch_match
+from sports_shadow import fetch_match
+from sports_calendar import CalendarCache
 from sports_source import parse_match
 from sports_identity import same_match
 from sports_fallback import select_fallback
@@ -21,12 +22,15 @@ class SportsScoreboard:
 
     def __init__(
         self, store, primary, clock=time.time,
-        calendar=calendar_matches, fetcher=fetch_match
+        calendar=None, fetcher=fetch_match
     ):
         self.store = store
         self.primary = primary
         self.clock = clock
-        self.calendar = calendar
+        self.calendar = (
+            calendar if calendar is not None
+            else CalendarCache(clock=clock)
+        )
         self.fetch = fetcher
         self.follow_updates = False
         self.last_error = ""
