@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from bot import (Bot, COMMANDS, FALLBACK_REPLIES, FALLBACK_TOPICS, MOSCOW, Store,
                  TRIGGER_FORMS, TRIGGER_WORDS, WELCOME_TEXT, answer_key, repeated_answer,
                  response_problem, surzhyk_text, valid_answer)
+from bot import MEMORY_FALLBACK_REPLIES
 from common import APIError, HTMLMessage, MODEL, Telegram, http_json
 from chat_services import ServiceError
 import retrieval
@@ -310,7 +311,7 @@ class BotTests(unittest.TestCase):
         self.assertEqual(surzhyk_text('ТЫ ПИШЕШЬ, знаешь, говоришь; опять хоть делать есть фильм тысяча'),
                          'ТИ ПИШЕШ, знаеш, говориш; опять хоть делать есть фильм тысяча')
         self.assertEqual(surzhyk_text('__SILENCE__'), '__SILENCE__')
-        for text in FALLBACK_REPLIES + tuple(text for _, pool in FALLBACK_TOPICS for text in pool):
+        for text in FALLBACK_REPLIES + MEMORY_FALLBACK_REPLIES + tuple(text for _, pool in FALLBACK_TOPICS for text in pool):
             self.assertEqual(surzhyk_text(text), text)
 
     def test_surzhyk_uses_russian_letters_and_preserves_latin_names(self):
@@ -531,8 +532,31 @@ class BotTests(unittest.TestCase):
         self.assertNotIn('recent_bot_responses_do_not_repeat', retry)
         self.assertNotIn('да тут я хватит орать', json.dumps(retry, ensure_ascii=False))
 
+    def test_two_memory_rejections_use_only_memory_fallbacks(self):
+        job = self.manual_job(
+            text='Ты же помнишь, что я вчера сделал со Свиноголовиным? Напомни.'
+        )
+        job['_rejections'] = [
+            'unsupported_memory', 'unsupported_memory'
+        ]
+
+        reply = self.bot.fallback_answer(job)
+
+        self.assertIn(reply, MEMORY_FALLBACK_REPLIES)
+        self.assertNotIn(reply, FALLBACK_REPLIES)
+        topic_replies = tuple(
+            text for _, pool in FALLBACK_TOPICS for text in pool
+        )
+        self.assertNotIn(reply, topic_replies)
+
+        # One rejection must not change ordinary fallback routing.
+        single = self.manual_job(text='где мой цаца свиноголовин?')
+        single['_rejections'] = ['unsupported_memory']
+        ordinary = self.bot.fallback_answer(single)
+        self.assertNotIn(ordinary, MEMORY_FALLBACK_REPLIES)
+
     def test_fallback_is_valid_varied_and_survives_recent_topic_exhaustion(self):
-        for text in FALLBACK_REPLIES + tuple(text for _, pool in FALLBACK_TOPICS for text in pool):
+        for text in FALLBACK_REPLIES + MEMORY_FALLBACK_REPLIES + tuple(text for _, pool in FALLBACK_TOPICS for text in pool):
             self.assertEqual(valid_answer(text), text)
             self.assertLessEqual(len(text.split()), 12)
         for i, text in enumerate(FALLBACK_REPLIES[:30], 500):

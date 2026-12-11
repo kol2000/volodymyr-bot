@@ -115,6 +115,18 @@ FALLBACK_REPLIES = (
     'опять ти со своим представлением пришёл',
     'ну спрашивай уже раз позвал',
 )
+# Honest replies when the model cannot verify a personal memory.
+MEMORY_FALLBACK_REPLIES = (
+    'не помню такого, не буду выдумывать',
+    'память молчит — напомни шо било',
+    'не знаю деталей, давай восстановим хронику',
+    'не буду сочинять твои подвиги без вводных',
+    'напомни сюжет, а я добавлю драматизма',
+    'свиноголовин хранит тайну лучше меня',
+    'не помню, но тапочная версия звучит подозрительно',
+    'не буду придумывать прошлое даже ради хорошей шутки',
+)
+
 CYBORG_PATTERN = re.compile(r'\b(?:киборг[а-яё]*|cyborg[a-z]*)\b', re.I)
 BUBUS_PATTERN = re.compile(r'\bбубус[а-яё]*\b', re.I)
 FORGET_PATTERN = re.compile(r'\b(?:забы[а-яё]*|заби[а-яё]*)\b', re.I)
@@ -1671,8 +1683,20 @@ class Bot:
     def fallback_answer(self, job):
         previous = self.store.recent_model_answers(job['chat_id'], limit=30)
         previous_keys = {answer_key(text) for text in previous}
-        pools = [replies for pattern, replies in FALLBACK_TOPICS if pattern.search(job.get('text', ''))]
-        pools.append(FALLBACK_REPLIES)
+        memory_rejected_twice = (
+            (job.get('_rejections') or [])[-2:]
+            == ['unsupported_memory', 'unsupported_memory']
+        )
+
+        if memory_rejected_twice:
+            # Never replace an unsupported memory with an unrelated generic joke.
+            pools = [MEMORY_FALLBACK_REPLIES]
+        else:
+            pools = [
+                replies for pattern, replies in FALLBACK_TOPICS
+                if pattern.search(job.get('text', ''))
+            ]
+            pools.append(FALLBACK_REPLIES)
         for pool in pools:
             available = [text for text in pool
                          if valid_answer(text) and answer_key(text) not in previous_keys]

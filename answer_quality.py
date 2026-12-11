@@ -67,14 +67,102 @@ def banter_relation_problem(text, request):
     if habit and habit[0].casefold() not in request.casefold() and not re.search(
             r'\b(?:не|если|разве)\s*(?:он\s+|ты\s+|ти\s+)?$', text[:habit.start()], re.I):
         return 'unsupported_habit'
-    # Only explicit claims about remembered/datable events. This does not try to
-    # classify every joke or reject ordinary hypothetical suggestions.
-    if not re.search(r'\b(?:если|допустим|представь)\b', text, re.I):
+    # Detect requests to recall the user's past actions.
+    memory_request = bool(re.search(
+        r'\b(?:помнишь|помню|напомни|вспомни|вспоминаешь|припоминаешь)\b|'
+        r'\b(?:что|где|куда|когда|кому|зачем)\s+я\b[^.!?\n]{0,80}'
+        r'\b[а-яё-]+(?:л|ла|ло|ли)(?:ся|сь)?\b',
+        request,
+        re.I
+    ))
+
+    # Russian past-tense verbs, including forms without the -л ending.
+    past_action_pattern = (
+        r'\b(?:[а-яё-]+(?:л|ла|ло|ли)(?:ся|сь)?|'
+        r'принёс|отнёс|внёс|нёс|вёз|мог|лёг|лег|рос|умер|вырос)\b'
+    )
+
+    # Check every sentence independently.
+    for match in re.finditer(r'[^.!?\n]+[.!?]?', text):
+        clause = match.group()
+
+        if clause.rstrip().endswith('?'):
+            continue
+
+        hypothetical_clause = bool(re.search(
+            r'\b(?:если|допустим|представь)\b',
+            clause,
+            re.I
+        ))
+
+        # Do not present invented personal past actions as memories.
+        non_assertive = bool(re.search(
+            r'\b(?:не\s+(?:помню|знаю|уверен|могу сказать|могу вспомнить)|'
+            r'неизвестно|непонятно)\b',
+            clause,
+            re.I
+        ))
+
+        # Subjunctive and hypothetical statements are allowed.
+        hypothetical_clause = hypothetical_clause or bool(
+            re.search(r'\bбы\b', clause, re.I)
+        )
+
+        personal_action = re.search(
+            r'\b(?:я|ты|ти)\b[^.!?\n]{0,100}' + past_action_pattern,
+            clause,
+            re.I
+        )
+
+        explicitly_negated_action = re.search(
+            r'\b(?:я|ты|ти)\b[^.!?\n]{0,100}\bне\s+'
+            + past_action_pattern,
+            clause,
+            re.I
+        )
+
+        role_reversal_action = (
+            roles.get('reply_scope') in ('reported_speech', 'third_person')
+            and bool(re.search(
+                r'(?<!не )\bя\s+(?:(?:же|ведь|тогда|уже|опять|снова|вс[её]|это|ето)\s+){0,3}'
+                r'(?:читал|написал|сказал|перепутал|вернулся|приш[её]л)[аи]?\b'
+                r'(?!\s+бы\b)',
+                clause,
+                re.I
+            ))
+        )
+
+        has_unrequested_date = any(
+            marker in clause.casefold()
+            and marker not in request.casefold()
+            for marker in ('вчера', 'позавчера', 'на прошлой неделе')
+        )
+
+        if (personal_action
+                and (memory_request or has_unrequested_date)
+                and not hypothetical_clause
+                and not non_assertive
+                and not explicitly_negated_action
+                and not role_reversal_action):
+            return 'unsupported_memory'
+
         for marker in ('вчера', 'позавчера', 'на прошлой неделе'):
-            if marker in text.casefold() and marker not in request.casefold() and re.search(
-                    r'\b(?:был[аи]?|встречал\w*|видел\w*|ходил\w*|говорил\w*|писал\w*|обсуждал\w*)\b', text, re.I):
+            if (
+                not hypothetical_clause
+                and marker in clause.casefold()
+                and marker not in request.casefold()
+                and re.search(
+                    r'\b(?:был[аи]?|встречал\w*|видел\w*|ходил\w*|'
+                    r'говорил\w*|писал\w*|обсуждал\w*)\b',
+                    clause,
+                    re.I
+                )
+            ):
                 return 'unsupported_memory'
-        if re.search(r'\bя\s+(?:же\s+)?помню\b', text, re.I) and not re.search(r'помн|вспом', request, re.I):
+
+        if re.search(r'\bя\s+(?:же\s+)?помню\b', clause, re.I) and not re.search(
+            r'помн|вспом', request, re.I
+        ):
             return 'unsupported_memory'
     if roles.get('reply_scope') in ('reported_speech', 'third_person'):
         if re.search(r'\b(?:ты|ти)\s+сам\s+(?:начал|виноват)\b',text,re.I) or (
@@ -274,7 +362,12 @@ def grounding_problem(text, subject, diagnostics=None):
         # Restoration failure is not proof of corrupt media. Handle conclusions
         # with an implicit noun too: "ошибка — значит битая".
         evidence = ' '.join(clauses[max(0, index - 1):index + 1])
-        failed_restore = re.search(r'\b(?:ошиб\w*|неудач\w*|не (?:получ\w*|восстан\w*|откр\w*|чита\w*|работа\w*))\b', evidence)
+        failed_restore = re.search(
+            r'\b(?:ошиб\w*|неудач\w*|'
+            r'восстановлен\w*.{0,25}\bне удалось|'
+            r'не (?:получ\w*|восстан\w*|откр\w*|чита\w*|работа\w*|запуска\w*))\b',
+            evidence
+        )
         # "Если нет — битая" refers to the preceding successful check. A
         # connective such as "значит" is optional in this conditional verdict.
         negative_condition = re.search(r'\b(?:если нет|иначе|в противном случае)\b', clause)
@@ -286,14 +379,33 @@ def grounding_problem(text, subject, diagnostics=None):
         if not verdict and (failed_restore or negative_condition):
             verdict = re.search(r'(?:[—–-]|\bто\b|\bиначе\b|\bв противном случае\b)\s*'
                                 r'(?:(?:копия|б[эе]кап|она|он)\s+)?(?:либо\s+|или\s+)?' + corruption, clause)
-        if backup and failed_restore and verdict:
+        implicit_verdict = re.search(
+            r'\b(?:копи\w*|б[эе]кап\w*|она|он)\s+'
+            r'(?:(?:уже|точно|совсем)\s+)?' + corruption,
+            clause
+        )
+        if backup and failed_restore and (verdict or implicit_verdict):
             return reject('unsupported_certainty', 'grounding.restore_failure_verdict', clause)
-        if re.search(r'\bтам точно (?:написано|видно|будет)|'
-                     r'\b(?:логи|журнал\w*)[^.!?\n]{0,40}\b(?:точно|всегда)\b|'
-                     r'\bвс[её] будет норм\w*|\bточно (?:решит|поможет)\b|'
-                     r'\b(?:кабел\w*|провод\w*)[^.!?\n]{0,60}\bбез (?:любых )?потерь\b|'
-                     r'\b(?:копия|б[эе]кап) (?:сломана?|испорчен\w*|битый)\b', clause):
-            rule = 'grounding.cable_no_loss' if re.search(r'\b(?:кабел\w*|провод\w*).*\bбез (?:любых )?потерь\b', clause) else 'grounding.absolute_guarantee'
+        cable_no_loss = re.search(
+            r'\b(?:кабел\w*|провод\w*)[^.!?\n]{0,80}(?:'
+            r'\bбез (?:любых )?потерь\b|'
+            r'\bне теря\w* (?:данн\w*|пакет\w*|информац\w*)\b|'
+            r'\b(?:данн\w*|пакет\w*|информац\w*)[^.!?\n]{0,25}\bне теря\w*\b|'
+            r'\bне бывает потерь\b|\bпотерь не бывает\b)',
+            clause
+        )
+        if (re.search(
+                r'\bтам точно (?:написано|видно|будет)|'
+                r'\b(?:логи|журнал\w*)[^.!?\n]{0,40}\b(?:точно|всегда)\b|'
+                r'\bвс[её] будет норм\w*|\bточно (?:решит|поможет)\b|'
+                r'\b(?:копия|б[эе]кап) (?:сломана?|испорчен\w*|битый)\b',
+                clause
+            ) or cable_no_loss):
+            rule = (
+                'grounding.cable_no_loss'
+                if cable_no_loss
+                else 'grounding.absolute_guarantee'
+            )
             return reject('unsupported_certainty', rule, clause)
     return None
 
@@ -313,7 +425,8 @@ def diagnostic_retry_guidance(rule):
         return ('Убери абсолютную гарантию защищённости кабеля от внешних факторов. '
                 'Объясни возможные различия подключений без обещаний полной невосприимчивости.')
     if rule == 'grounding.cable_no_loss':
-        return ('Убери гарантию передачи без потерь. Объясни различия WiFi и кабеля '
+        return ('Не утверждай, что кабель не теряет данные или пакеты, '
+                'и не обещай передачу без потерь. Объясни различия WiFi и кабеля '
                 'через возможные помехи расстояние и загрузку. Сравнение скорости '
                 'помогает сузить версии но не устанавливает единственную причину.')
     if rule == 'grounding.restore_failure_verdict':

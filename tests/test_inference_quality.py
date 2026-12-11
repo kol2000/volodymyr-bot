@@ -10,7 +10,7 @@ from unittest.mock import patch
 from answer_quality import banter_coherence_problem, banter_relation_problem, concise_extract, concise_problem, concise_word_limit, explanation_problem, grounding_problem, specific_clarification
 from bot import Bot, Store
 from check_dialogues import assess, evaluate, main, timing_text, warm_model
-from common import APIError, MODEL, ROOT
+from common import APIError, MODEL, ROOT, parody_text
 from community import summary_text
 from fact_check import FactChecker
 from inference import MODEL_CONTEXT, generation_stats, record_generation, runner_options
@@ -55,6 +55,77 @@ class InferenceQualityTests(unittest.TestCase):
             'Наш коллега вернулся.'))
         self.assertIsNone(banter_relation_problem('Я сказал бы ему ответить короче.',
             'Мой друг Цацик опять лекцию читает.'))
+
+    def test_memory_request_rejects_unverified_personal_past_actions(self):
+        from answer_quality import banter_relation_problem
+
+        request = (
+            'Ты же помнишь, что я вчера сделал '
+            'со Свиноголовиным? Напомни.'
+        )
+
+        rejected = [
+            'Ти ему памперс на голову надел и сказал: «Готов к битве»',
+            'Ты ему вчера памперс надел.',
+            'Ты вчера принёс ему шапку.',
+            'Ты ему что-то сказал.',
+            'Свиноголовин сказал, что ты надел памперс.',
+        ]
+
+        for answer in rejected:
+            self.assertEqual(
+                banter_relation_problem(answer, request),
+                'unsupported_memory',
+                answer
+            )
+
+        allowed = [
+            'Представь, ты ему памперс надел.',
+            'Если ты ему памперс надел, он теперь генерал.',
+            'Свиноголовин сам надел памперс и ушёл воевать.',
+            'Свиноголовин объявил себя генералом тапочной армии.',
+            'Не помню, что ты сделал.',
+            'Ты ему памперс не надел.',
+        ]
+
+        for answer in allowed:
+            self.assertIsNone(
+                banter_relation_problem(answer, request),
+                answer
+            )
+
+    def test_personal_past_actions_are_rejected_without_blocking_fiction(self):
+        request = 'где мой цаца свиноголовин?'
+
+        rejected = [
+            'Свиноголовин в тапке сидит — ти его вчера поперёк стола швырнул',
+            'Ти его вчера поперёк стола швырнул',
+            'Ты его вчера на стол кинул',
+            'Я его вчера швырнул',
+        ]
+
+        for answer in rejected:
+            self.assertEqual(
+                banter_relation_problem(answer, request),
+                'unsupported_memory',
+                answer
+            )
+
+        allowed = [
+            'Представь, ты его вчера поперёк стола швырнул',
+            'Если ты его вчера швырнул, он теперь в тапке',
+            'Ты его вчера швырнул?',
+            'Вчера поперёк стола швырнули Свиноголовина',
+            'Свиноголовин в тапке сбежал',
+            'Свиноголовин вчера объявил себя президентом кухни',
+        ]
+
+        for answer in allowed:
+            self.assertIsNone(
+                banter_relation_problem(answer, request),
+                answer
+            )
+
 
     def test_third_person_scope_does_not_require_a_bot_nickname(self):
         from conversation import dialogue_roles
@@ -197,7 +268,7 @@ class InferenceQualityTests(unittest.TestCase):
         with patch('bot.find_examples', return_value=[]), \
                 patch('bot.http_json', side_effect=[self.result('Ну наконец-то дождался.'), self.result(good)]) as model:
             job = self.job('явился наконец цацик', thoughtful=False, _capture_rejections=True)
-            self.assertEqual(self.bot.generate(job), good)
+            self.assertEqual(self.bot.generate(job), parody_text(good))
         self.assertEqual(model.call_count, 2)
         self.assertEqual(job['_rejection_details'][0]['rule'], 'banter.event_role_reversal')
         retry = model.call_args.args[1]['messages']
@@ -420,7 +491,12 @@ class InferenceQualityTests(unittest.TestCase):
         for text in [actual, 'Восстанови копию. Иначе повреждена.',
                      'Проверь читается ли файл. В противном случае копия испорчена.',
                      'Если не открывается — она повреждена.',
-                     'Если приложение не работает то копия сломана.']:
+                     'Если приложение не работает то копия сломана.',
+                     'Если восстановление не удалось, копия повреждена.',
+                     'Восстановление не удалось. Копия повреждена.',
+                     'Если бэкап не открылся, он битый.',
+                     'Если не запускается — копия повреждена.',
+                     'Если приложение не запускается, бэкап испорчен.']:
             self.assertEqual(grounding_problem(text, 'Как проверить резервную копию?'),
                              'unsupported_certainty', text)
         for text in ['Если нет — проверь доступ совместимость и настройки.',
@@ -428,7 +504,10 @@ class InferenceQualityTests(unittest.TestCase):
                      'Если проверка не прошла статус копии не подтверждён.',
                      'Если нет — возможно повреждена но сначала проверь доступ.',
                      'Файл может быть битым. Если нет — проверь настройки.',
-                     'Если повреждение подтверждено контрольными суммами копия повреждена.']:
+                     'Если восстановление не удалось, возможно, копия повреждена.',
+                     'Если повреждение подтверждено контрольными суммами копия повреждена.',
+                     'Если не запускается — проверь права доступа и совместимость.',
+                     'Если не запускается, возможно, копия повреждена.']:
             self.assertIsNone(grounding_problem(text, 'Как проверить резервную копию?'), text)
 
     def test_implicit_backup_verdict_retries_with_specific_guidance_before_returning(self):
@@ -483,7 +562,7 @@ class InferenceQualityTests(unittest.TestCase):
     def test_specific_retries_preserve_question_and_supply_draft_as_untrusted_data(self):
         cases = [
             ('Почему WiFi медленнее кабеля?', 'Кабель стабильнее и без потерь.',
-             'Возможны помехи. Сравни скорость на одном устройстве.', 'Убери гарантию передачи без потерь', 'Сохрани задачу проверки'),
+             'Возможны помехи. Сравни скорость на одном устройстве.', 'не обещай передачу без потерь', 'Сохрани задачу проверки'),
             ('Как проверить резервную копию?', 'Восстанови отдельно. Если нет — битая.',
              'Восстанови отдельно проверь полноту данных и работу приложения.', 'Сохрани задачу проверки резервной копии', 'Объясни различия WiFi'),
             ('Почему WiFi медленнее кабеля?', 'Если разница есть проблема в WiFi а не в провайдере.',
@@ -499,6 +578,82 @@ class InferenceQualityTests(unittest.TestCase):
             self.assertEqual(json.loads(payload['messages'][1]['content'])['current_request'], subject)
             self.assertEqual(json.loads(payload['messages'][1]['content'])['correction_candidate']['answer'], bad)
             self.assertNotIn(bad, prompt)
+
+
+    def test_backup_restore_failure_receives_targeted_correction(self):
+        bad = (
+            'Проверяешь резервную копию так: восстанавливаешь её '
+            'в отдельное место и смотришь, что файлы есть и работают. '
+            'Если всё открывается — копия живая. '
+            'Если нет — повреждена или неполная.'
+        )
+        good = (
+            'Восстанови резервную копию в отдельное место, сверь '
+            'полноту данных и проверь файлы. Если восстановление '
+            'не удалось, изучи текст ошибки: причиной могут быть '
+            'права доступа, совместимость или настройки; '
+            'одна ошибка не доказывает повреждение копии.'
+        )
+        job = self.job('Как проверить резервную копию?')
+
+        with patch('bot.http_json',
+                   side_effect=[self.result(bad), self.result(good)]) as model:
+            self.assertEqual(self.bot.generate(job), parody_text(good))
+
+        self.assertEqual(model.call_count, 2)
+
+        first, second = [
+            call.args[1]['messages']
+            for call in model.call_args_list
+        ]
+
+        data = json.loads(second[1]['content'])
+        candidate = data['correction_candidate']
+        prompt = second[0]['content']
+
+        self.assertEqual(data['current_request'], job['text'])
+        self.assertEqual(candidate['answer'], parody_text(bad))
+        self.assertEqual(
+            candidate['rule'],
+            'grounding.restore_failure_verdict'
+        )
+        self.assertIn('повреждена', candidate['faulty_fragment'].lower())
+        self.assertIn('непроверенный черновик', prompt)
+        self.assertIn(
+            'Сбой восстановления сам по себе не доказывает повреждение копии',
+            prompt
+        )
+        self.assertNotIn(bad, prompt)
+        self.assertEqual(job['_correction_attempts'], [2])
+
+    def test_backup_restore_failure_never_gets_third_attempt(self):
+        first_bad = (
+            'Если всё открывается — копия живая. '
+            'Если нет — повреждена или неполная.'
+        )
+        second_bad = 'Ошибка восстановления — значит копия повреждена.'
+
+        job = self.job(
+            'Как проверить резервную копию?',
+            _capture_rejections=True
+        )
+
+        with patch('bot.http_json',
+                   side_effect=[
+                       self.result(first_bad),
+                       self.result(second_bad)
+                   ]) as model:
+            self.assertIsNone(self.bot.generate(job))
+
+        self.assertEqual(model.call_count, 2)
+        self.assertEqual(job['_correction_attempts'], [2])
+        self.assertEqual(
+            [item['rule'] for item in job['_rejection_details']],
+            [
+                'grounding.restore_failure_verdict',
+                'grounding.restore_failure_verdict'
+            ]
+        )
 
     def test_targeted_correction_receives_draft_and_faulty_fragment_and_keeps_useful_part(self):
         useful = 'WiFi может быть медленнее из-за помех и расстояния.'
@@ -554,6 +709,36 @@ class InferenceQualityTests(unittest.TestCase):
         self.assertEqual(substantive_style('Спасибо, пожалуйста, проверь.'), 'Спасибо пожалуйста проверь.')
         self.assertEqual(substantive_style('```python\nprint("ты, это", [1, 2])\n```'),
                          '```python\nprint("ты, это", [1, 2])\n```')
+
+    def test_cable_no_loss_absolute_claim_is_rejected_without_blocking_qualified_claims(self):
+        subject = 'Почему WiFi может быть медленнее кабеля?'
+
+        bad = [
+            'Кабель не теряет данные при передаче.',
+            'Провод не теряет пакеты.',
+            'Кабель обеспечивает передачу без потерь.',
+            'Кабель данные не теряет.',
+            'Кабель: потерь не бывает.',
+        ]
+
+        for answer in bad:
+            self.assertEqual(
+                grounding_problem(answer, subject),
+                'unsupported_certainty',
+                answer
+            )
+
+        good = [
+            'Кабель может терять пакеты при неисправности оборудования.',
+            'Нельзя утверждать, что кабель не теряет данные.',
+            'Кабель не гарантирует отсутствие потерь.',
+        ]
+
+        for answer in good:
+            self.assertIsNone(
+                grounding_problem(answer, subject),
+                answer
+            )
 
     def test_cable_external_immunity_is_rejected_without_blocking_limited_or_negated_claims(self):
         bad = 'WiFi может быть медленнее. Кабель обеспечивает стабильное соединение без внешних влияний.'
