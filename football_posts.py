@@ -118,7 +118,32 @@ class FootballPosts:
     def observe(self, chat, previous, match, checked, send, allowed):
         if excluded_competition(match.competition):
             return
-        if not self.valid(chat, allowed) or None in (match.home_score, match.away_score):
+        if not self.valid(chat, allowed):
+            return
+
+        if match.status == 'scheduled':
+            if already_started(previous):
+                return
+
+            key = PREFIX + f'seen:{chat}'
+            latest = self.store.get(key, {})
+
+            latest[match.id] = dict(
+                remembered_state(previous, match, checked),
+                announced_score=[0, 0],
+                pending_goals=[]
+            )
+
+            now = self.clock()
+
+            self.store.set(key, {
+                k: v for k, v in latest.items()
+                if v.get('kickoff', 0) >= now - 2 * 86400
+            })
+
+            return
+
+        if None in (match.home_score, match.away_score):
             return
         now, current = self.clock(), [match.home_score, match.away_score]
         video_context = dict(goals=[asdict(g) for g in match.goals], score=current)
