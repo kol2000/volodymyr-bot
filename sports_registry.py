@@ -120,6 +120,13 @@ class SportsRegistry:
         ]
 
         if not candidates:
+            if any(
+                incoming.id == key
+                or incoming.id in row.get("aliases", [])
+                for key, row in records.items()
+            ):
+                return None, "identity_conflict"
+
             return incoming, "primary_unregistered"
 
         if len(candidates) != 1:

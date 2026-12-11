@@ -11,6 +11,7 @@ from sports_shadow import fetch_match
 from sports_calendar import DatedCalendar
 from sports_source import parse_match
 from sports_identity import same_match
+from sports_registry import SportsRegistry
 from sports_fallback import select_fallback
 
 LOG = logging.getLogger("volodymyr")
@@ -26,6 +27,7 @@ class SportsScoreboard:
     ):
         self.store = store
         self.primary = primary
+        self.registry = SportsRegistry(store, clock)
         self.clock = clock
         self.calendar = (
             calendar if calendar is not None
@@ -77,7 +79,25 @@ class SportsScoreboard:
             checked = now
             errors.append(str(error))
 
-        result = {match.id: match for match in primary}
+        result = {}
+        conflicts = set()
+
+        for match in primary:
+            mapped, reason = self.registry.resolve_primary(match)
+
+            if mapped is None:
+                errors.append("registry_" + reason)
+                continue
+
+            if mapped.id in result:
+                conflicts.add(mapped.id)
+                continue
+
+            result[mapped.id] = mapped
+
+        for match_id in conflicts:
+            result.pop(match_id, None)
+            errors.append("registry_duplicate_primary")
 
         originals = self.known_matches(day)
 
@@ -145,7 +165,7 @@ class SportsScoreboard:
             ).date() != day:
                 continue
 
-            if not 0 <= now - candidate.kickoff < 6 * 3600:
+            if not -900 <= now - candidate.kickoff < 6 * 3600:
                 continue
 
             if excluded_competition(candidate.competition):
@@ -164,16 +184,17 @@ class SportsScoreboard:
                 if same_match(candidate, match)
             ]
 
-            if len(candidates) != 1:
+            if len(candidates) > 1:
                 continue
 
-            original = candidates[0]
+            original = candidates[0] if candidates else None
 
-            if original.id in result:
-                continue
+            if original is not None:
+                if original.id in result:
+                    continue
 
-            if excluded_competition(original.competition):
-                continue
+                if excluded_competition(original.competition):
+                    continue
 
             try:
                 html = self.fetch(candidate.url)
@@ -187,12 +208,35 @@ class SportsScoreboard:
                         "sports_calendar_identity_mismatch"
                     )
 
-                mapped, reason = select_fallback(
+                registered, reason = self.registry.resolve(
                     incoming,
-                    original,
-                    seen.get(original.id),
-                    self.clock()
+                    candidates
                 )
+
+                if registered is None:
+                    errors.append("registry_" + reason)
+                    continue
+
+                if registered.id in result or registered.id in conflicts:
+                    continue
+
+                original = original or registered
+                previous = seen.get(registered.id)
+
+                if incoming.status == "scheduled":
+                    if previous and previous.get("started"):
+                        continue
+
+                    mapped = registered
+                    reason = "scheduled"
+
+                else:
+                    mapped, reason = select_fallback(
+                        registered,
+                        registered,
+                        previous,
+                        self.clock()
+                    )
 
                 if mapped is None:
                     LOG.info(
@@ -201,7 +245,7 @@ class SportsScoreboard:
                     )
                     continue
 
-                result[original.id] = mapped
+                result[mapped.id] = mapped
 
                 checked = max(checked, mapped.checked)
 
