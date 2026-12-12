@@ -66,6 +66,24 @@ def desktop():
     return result('error' if not good else 'warn' if stalled else 'ok',f'Службы {"/".join(states)}; heartbeat {int(age)} с; запросов без результата >30 мин: {stalled}; очередь читается {os.access(REQUESTS,os.R_OK | os.X_OK)}')
 
 
+def ordinary_video_search(conn,chat,mid,now):
+    """Only routine waits or a completed history sweep can count as no match."""
+    jobs=conn.execute("""
+        SELECT j.status,j.expires,d.checked,d.reason,d.detail,d.final_checked
+        FROM goal_video_jobs j LEFT JOIN goal_video_diagnostics d USING(chat_id,message_id)
+        WHERE j.chat_id=? AND j.match_id=? AND j.created BETWEEN ? AND ?
+          AND (j.status='pending' OR (j.status='cancelled' AND d.reason='expired'))
+    """,(chat,mid,now-6*3600,now-1800)).fetchall()
+    for status,expires,checked,reason,detail,sweep in jobs:
+        if status=='pending':
+            if not (expires>now and checked and checked>=now-1200 and reason=='waiting'
+                    and detail and detail!='desktop_pending' and not detail.startswith('scoreboard_')):
+                return False
+        elif not (detail=='waiting' and sweep and sweep>=expires-300):
+            return False
+    return bool(jobs)
+
+
 def video_jobs():
     now=time.time()
     with db() as conn:
@@ -78,10 +96,11 @@ def video_jobs():
               (j.status='pending' OR (j.status='cancelled' AND d.reason='expired'))
             GROUP BY j.chat_id,j.match_id HAVING count(*)>=2
         """,(now-6*3600,now-1800)).fetchall()
-        names=[]
+        names=[];unmatched=[]
         covered=0
         tables={r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         fields={row[1] for row in conn.execute('PRAGMA table_info(goal_video_jobs)')}
+        diagnostics={row[1] for row in conn.execute('PRAGMA table_info(goal_video_diagnostics)')}
         for chat,mid,n in sorted(missing,key=lambda x:-x[2]):
             label=mid
             if 'payload' in fields:
@@ -96,6 +115,11 @@ def video_jobs():
                         LIMIT 1""",(chat,p['kickoff'],p['kickoff']+21600,label+' · ')).fetchone():
                         covered+=1
                         continue
+                    if p.get('competition') and {'detail','final_checked'}<=diagnostics:
+                        from goal_videos import domestic_broadcast
+                        if not domestic_broadcast(p['competition']) and ordinary_video_search(conn,chat,mid,now):
+                            unmatched.append(f'{label} ({n})')
+                            continue
                 except (ValueError,TypeError,KeyError):pass
             names.append(f'{label} ({n})')
     detail=[]
@@ -104,6 +128,7 @@ def video_jobs():
     if names:detail.append('Без отдельных роликов более 30 мин — '+', '.join(names))
     summary='. '.join(detail) or 'Зависших заданий нет'
     if covered:summary+=f'. С итоговой нарезкой вместо отдельных видео — {covered}'
+    if unmatched:summary+='. Поиск без совпадений — '+', '.join(unmatched)
     return result('warn' if detail else 'ok', summary)
 
 

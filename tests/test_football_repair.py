@@ -85,6 +85,36 @@ class FootballRepair(unittest.TestCase):
     def test_album(self):
         confirm_caption('La Liqa Levante 3:3 Deportivo Alaves','Леванте','Алавес',(3,3))
 
+    def test_checked_foreign_search_is_not_a_queue_failure(self):
+        import json
+        db=sqlite3.connect(':memory:')
+        self.addCleanup(db.close)
+        db.executescript("""
+            CREATE TABLE goal_video_jobs(chat_id,message_id,match_id,status,created,expires,payload);
+            CREATE TABLE goal_video_diagnostics(chat_id,message_id,checked,reason,detail,final_checked);
+            INSERT INTO goal_video_jobs VALUES(1,1,'A','cancelled',1,7201,NULL),(1,2,'A','pending',900,8100,NULL);
+            INSERT INTO goal_video_diagnostics VALUES(1,1,7210,'expired','waiting',7100),
+                (1,2,7400,'waiting','score_mismatch',0);
+        """)
+        def league(name):
+            db.execute('UPDATE goal_video_jobs SET payload=?',(json.dumps(dict(
+                home='Ницца',away='Ланс',competition=name,kickoff=1)),))
+        with patch('health_monitor.db',return_value=db),patch('health_monitor.time.time',return_value=7500):
+            league('Лига 1 Франция')
+            self.assertEqual(health_monitor.video_jobs()['status'],'ok')
+            self.assertIn('Ницца',health_monitor.video_jobs()['detail'])
+            league('Кубок России')
+            self.assertEqual(health_monitor.video_jobs()['status'],'warn')
+            league('Лига 1 Франция')
+            for why in ('download_failed','source_unavailable','identity_unresolved','telegram_failed'):
+                db.execute('UPDATE goal_video_diagnostics SET reason=? WHERE message_id=2',(why,))
+                self.assertEqual(health_monitor.video_jobs()['status'],'warn')
+            db.execute("UPDATE goal_video_diagnostics SET reason='waiting',detail='desktop_pending' WHERE message_id=2")
+            self.assertEqual(health_monitor.video_jobs()['status'],'warn')
+            db.execute("UPDATE goal_video_diagnostics SET detail='score_mismatch' WHERE message_id=2")
+            db.execute('UPDATE goal_video_diagnostics SET final_checked=0')
+            self.assertEqual(health_monitor.video_jobs()['status'],'warn')
+
     def test_healthy_poll_can_hide_missing_videos(self):
         db=sqlite3.connect(':memory:')
         self.addCleanup(db.close)
