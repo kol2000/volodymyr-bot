@@ -46,7 +46,11 @@ def iter_messages(path):
 def normalize_message(row):
     message_id = row.get("id")
 
-    if type(message_id) is not int or message_id <= 0:
+    if (
+        type(message_id) is not int
+        or message_id == 0
+        or not -(2**63) <= message_id < 2**63
+    ):
         raise ValueError("Invalid message ID")
 
     timestamp = int(row["date_unixtime"])
