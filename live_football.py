@@ -787,7 +787,20 @@ class Football:
             return 'Сначала подключи группу командой /bubus, затем /football_on.'
         if kind == 'football':
             day = datetime.strptime(request['day'], '%Y-%m-%d').date()
-        matches, checked = self.source.day(day)
+        rows = request.get('forecast_rows')
+        if kind == 'football' and rows is None:
+            from forecast_service import JOURNAL
+            from forecast_report_selection import select
+            rows = select(JOURNAL)
+        try:
+            matches, checked = self.source.day(day)
+        except FootballError:
+            if kind != 'football' or not rows:
+                raise
+            matches, checked = [], now
+            if not any(datetime.fromtimestamp(r['kickoff'], MOSCOW).date() == day
+                       for r in rows):
+                raise
         matches = [match for match in matches if not excluded_competition(match.competition)]
         self.store.set(PREFIX + 'success', checked)
         self.store.set(PREFIX + 'error', '')
@@ -809,6 +822,9 @@ class Football:
                                + schedule)
             answer.__dict__.update(schedule.__dict__)
             return answer
+        if kind == 'football':
+            from forecast_reserve import complete_schedule
+            matches = complete_schedule(matches, day, rows, now)
         from prediction_buttons import completed_goal_links
         return scoreboard_text(matches, day, checked, request.get('filter', ''),
                                completed_goal_links(self.store, chat_id, matches))

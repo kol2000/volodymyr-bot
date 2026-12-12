@@ -30,7 +30,8 @@ def daily_text(groups,start):
     else:lines += ['Подтверждённых результатов пока нет — точность ещё не считаю.']
     lines += [f'Ждут подтверждения: <b>{total["total"]-n}</b>','']
     for kind,g in sorted(groups.items()):
-        lines.append(f'{escape(LABELS.get(kind,kind))}: исходы {g["correct"]}/{g["settled"]} · точный счёт {g["exact"]}/{g["settled"]}')
+        if g['settled']:
+            lines.append(f'{escape(LABELS.get(kind,kind))}: исходы {g["correct"]}/{g["settled"]} · точный счёт {g["exact"]}/{g["settled"]}')
     lines += ['','<i>Матчи с началом вчера по МСК. Один прогноз до старта на матч; результат за 90 минут с добавленным временем. Неподтверждённые результаты в точность не входят.</i>']
     return HTMLMessage('\n'.join(lines))
 
@@ -95,6 +96,41 @@ def telegram_sender():
     if type(chat) is not int or not chat:raise ValueError('No bound chat')
     telegram=Telegram(load_config()['token'])
     return chat,lambda text:telegram.send(chat,text)
+
+
+def refresh_reports(folder, chat, edit, now):
+    """Only edit acknowledged reports when more results have been verified."""
+    import re
+    _, today = daily_period(now)
+    for offset in range(1, 8):
+        start = today - timedelta(days=offset)
+        directory = Path(folder)/'daily_reports'/str(chat)/start.date().isoformat()
+        if not (directory/'sent.json').is_file() or (directory/'uncertain.json').exists():
+            continue
+        mid = json.loads((directory/'sent.json').read_text())['message_id']
+        original = json.loads((directory/'attempt.json').read_text())['text']
+        old = re.search(r'Результатов подтверждено: <b>(\d+)</b>', original)
+        if not old or type(mid) is not int or mid <= 0:
+            continue
+        groups = summarize(folder, start, start + timedelta(days=1))
+        count = sum(g['settled'] for g in groups.values())
+        marker = directory/f'updated-{count}.json'
+        if count <= int(old[1]) or marker.exists():
+            continue
+        text = daily_text(groups, start).replace('с началом вчера по МСК', 'с началом в указанную дату по МСК')
+        if not write_once(marker, dict(message_id=mid, text=text, created=time.time())):
+            continue
+        response = edit(chat, mid, HTMLMessage(text))
+        if response.get('message_id') != mid or response.get('chat', {}).get('id') != chat:
+            raise ValueError('Report edit not confirmed')
+        write_once(directory/f'updated-{count}-sent.json', dict(message_id=mid))
+        print('updated_report', start.date(), count)
+
+
+def refresh_live_reports():
+    from common import Telegram, load_config
+    chat, _ = telegram_sender()
+    refresh_reports(JOURNAL, chat, Telegram(load_config()['token']).edit_text, datetime.now(MOSCOW))
 
 
 def main():

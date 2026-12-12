@@ -210,6 +210,14 @@ class Predictions:
             req.get('day'), req.get('match_id'),
             req.get('all_matches'))
         day=date.fromisoformat(req['day'])
+        if req.get('match_id'):
+            from forecast_service import JOURNAL, render
+            from forecast_report_selection import select
+            saved = [r for r in select(JOURNAL) if r['match_id'] == req['match_id']
+                     and datetime.fromtimestamp(r['kickoff'], MOSCOW).date() == day
+                     and r['kickoff'] > self.clock()]
+            if len(saved) == 1:
+                return render(saved[0])
         query=re.sub(r'\bдинамо[ -]+москва\b','Динамо',req['filter'],flags=re.I)
 
         # BUBUS_FORECAST_QUERY_CLEANUP_V1

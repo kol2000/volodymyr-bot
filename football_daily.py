@@ -44,9 +44,11 @@ def pack(page):
 
 
 def prepare(bot, chat, day, folder=JOURNAL):
-    schedule = bot.football.answer(dict(kind='football', day=day.isoformat(), filter=''), chat)
+    rows = select(folder)
+    schedule = bot.football.answer(dict(kind='football', day=day.isoformat(), filter='',
+                                        forecast_rows=rows), chat)
     # Validate the journal before sending anything. Never silently omit corrupt records.
-    forecasts = forecast_pages(day, select(folder))
+    forecasts = forecast_pages(day, rows)
     pages = [schedule, *getattr(schedule, 'continuations', []), *forecasts]
     return dict(pages=[pack(p) for p in pages], created=time.time(), status='pending')
 

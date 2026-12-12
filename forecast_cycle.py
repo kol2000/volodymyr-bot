@@ -48,6 +48,14 @@ def report(folder):
 
 
 def fetch_result(record):
+    try:
+        return primary_result(record)
+    except (FootballError, OSError):
+        from forecast_reserve import reserve_final
+        return reserve_final(record)
+
+
+def primary_result(record):
     if record['match_id'].startswith('fnk:'):
         import kulichki_football as fnk
         selected=dict(id=record['match_id'],home=record['home'],away=record['away'],competition=record['competition'],url=record['source_url'],clock=datetime.fromtimestamp(record['kickoff'],MOSCOW).strftime('%H:%M'))
@@ -166,5 +174,8 @@ def main():
     if not 1<=args.days<=7 or not 1<=args.limit<=100:p.error('days 1..7; limit 1..100')
     if args.report:print(json.dumps(report(args.folder),ensure_ascii=False,indent=2));return
     run(args.days,args.limit,args.write,args.with_model,args.folder)
+    if args.write and args.folder.resolve() == JOURNAL.resolve():
+        from forecast_notifications import refresh_live_reports
+        refresh_live_reports()
 
 if __name__=='__main__':main()

@@ -60,7 +60,7 @@ def identity(name):
 def live_identity(name):
  # Live feed spelling fixes must not change immutable forecast journal IDs.
  value=identity(name)
- return {'ковентри сити':'ковентри'}.get(value,value)
+ return {'ковентри сити':'ковентри','ипсвич таун':'ипсвич'}.get(value,value)
 
 def valid_url(url):
  p=urlsplit(url)
