@@ -181,6 +181,7 @@ def coverage(rows,known,today,load_match):
     import soccer365_football as soccer
     from forecast_service import competition_kind
     expected=set();missing=set();other_day=0;unverified=0
+    names=[]
     for row in rows:
         key=(competition_kind(row['competition']),soccer.live_identity(row['home']),soccer.live_identity(row['away']))
         if not key[0]:continue
@@ -194,9 +195,10 @@ def coverage(rows,known,today,load_match):
                 other_day+=1;continue
         except Exception:
             unverified+=1;continue
+        if key not in missing:names.append(f"{row['home']} — {row['away']}")
         expected.add(key);missing.add(key)
     detail=f'Матчи сегодня: {len(expected)}; без записи прогноза: {len(missing)}; матчи другой даты исключены: {other_day}'
-    if missing:detail+='; исторические прогнозы не создаются'
+    if missing:detail+=' · '+', '.join(names)
     if unverified:detail+=f'; дата не подтверждена: {unverified}'
     return result('warn' if missing or unverified else 'ok' if expected else 'unknown',detail)
 

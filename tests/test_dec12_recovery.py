@@ -26,6 +26,22 @@ class Recovery(unittest.TestCase):
             final=reserve_final(self.r)
             self.assertEqual((final.id,final.url,final.away),('s365:123','sports-url','Шальке 04'))
 
+    def test_reserve_prematch_and_settlement(self):
+        from forecast_reserve import verified_upcoming
+        from forecast_cycle import fetch_result
+        m=replace(self.m,status='scheduled',source='Sports.ru',home_score=None,away_score=None)
+        with patch('forecast_reserve.fetch_match',return_value='html'),patch(
+                'forecast_reserve.parse_match',return_value=m) as parse:
+            self.assertEqual(verified_upcoming(m,self.dt.date(),0).competition,'Чемпионат Германии')
+            for bad in [self.m,replace(m,kickoff=m.kickoff+1),replace(m,url='other'),replace(m,away='Лион')]:
+                parse.return_value=bad
+                with self.assertRaises(FootballError):verified_upcoming(m,self.dt.date(),0)
+            parse.return_value=self.m
+            with patch('forecast_reserve.calendar',return_value=[m]),patch(
+                    'forecast_cycle.primary_result',side_effect=AssertionError):
+                self.assertEqual(fetch_result(dict(self.r,match_id=m.id)).id,m.id)
+                with self.assertRaises(FootballError):reserve_final(dict(self.r,match_id='sports:999'))
+
     def test_conflicts_and_nonfinal(self):
         for rows, page in (([],self.m),([self.m]*2,self.m),([self.m],replace(self.m,status='live')),
                            ([self.m],replace(self.m,kickoff=self.m.kickoff+60)),

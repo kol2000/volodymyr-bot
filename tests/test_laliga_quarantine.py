@@ -8,6 +8,17 @@ import football_europe_adapter_v4 as v4
 
 
 class LaLigaQuarantineTests(unittest.TestCase):
+    def test_confirmed_reschedule_is_exact(self):
+        fixture=dict(match_id='102326',home='Rayo Vallecano',away='Athletic Club',
+                     date='2026-12-09',kickoff_candidate_utc='2026-12-09T19:00:00+00:00')
+        with tempfile.TemporaryDirectory() as tmp,patch.dict(v3.mapping.ALIASES,{'LaLiga':{}}):
+            path=Path(tmp)/'LaLiga_2026-27.csv'
+            for score in [5,4]:
+                path.write_text('Div,Date,HomeTeam,AwayTeam,FTHG,FTAG,FTR\n'
+                                f'SP1,10/10/2026,Rayo Vallecano,Athletic Club,0,{score},A\n')
+                row=v3.load_csv_results('LaLiga',[fixture],source_dir=tmp)['102326']
+                if score==5:self.assertEqual(row['date'],'2026-12-09')
+                else:self.assertIn('quarantine_reason',row)
 
     def test_conflicting_date(self):
         fixtures = [

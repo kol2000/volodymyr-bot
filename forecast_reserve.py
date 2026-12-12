@@ -11,6 +11,25 @@ from soccer365_football import live_identity
 
 calendar = DatedCalendar()
 
+V8_NAMES = dict(epl='Чемпионат Англии',seriea='Чемпионат Италии',
+                laliga='Чемпионат Испании',bundesliga='Чемпионат Германии',
+                ligue1='Чемпионат Франции')
+
+
+def verified_upcoming(candidate, day, now):
+    """Require the dated listing and a fresh individual match page to agree."""
+    from dataclasses import replace
+    name=V8_NAMES.get(competition_key(candidate.competition))
+    if (not name or datetime.fromtimestamp(candidate.kickoff,MOSCOW).date()!=day
+            or candidate.kickoff<=now+300):
+        raise FootballError('reserve_not_upcoming')
+    match=parse_match(fetch_match(candidate.url))
+    if (not same_match(candidate,match) or candidate.kickoff!=match.kickoff
+            or candidate.url!=match.url or match.status!='scheduled'
+            or not match.id.startswith('sports:')):
+        raise FootballError('reserve_schedule_mismatch')
+    return replace(match,competition=name)
+
 
 def retained_agreement(record, match, path=None):
     import sqlite3, json
@@ -39,6 +58,7 @@ def reserve_final(record):
     except (KeyError, TypeError, IndexError) as error:
         raise FootballError('reserve_invalid_page') from error
     if (final.status != 'finished' or not same_match(final, original)
+            or (original.id.startswith('sports:') and final.id!=original.id)
             or final.kickoff != original.kickoff or final.url != candidate.url):
         raise FootballError('reserve_final_unverified')
     return preserve_identity(final, original)

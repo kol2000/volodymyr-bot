@@ -52,6 +52,8 @@ def fetch_result(record):
     lookups = (primary_result, reserve_lookup)
     if record['kind']=='european_league' and record['match_id'].startswith('s365:'):
         lookups = (reserve_lookup, primary_result)
+    if record['match_id'].startswith('sports:'):
+        lookups=(reserve_lookup,)
     for lookup in lookups:
         try:
             match = lookup(record)
@@ -89,7 +91,7 @@ def primary_result(record):
 
 
 def calendar_rows(day, known=()):
-    """Prefer verified FNK pages. Sports fixtures alone cannot supply V8 IDs."""
+    """Keep FNK first. Verify missing V8 fixtures against individual Sports.ru pages."""
     from kulichki_football import KulichkiScoreboard
     from forecast_reserve import calendar
     from sports_identity import competition_key
@@ -103,10 +105,28 @@ def calendar_rows(day, known=()):
     covered={(key(m.home,m.away,m.competition),m.kickoff) for m in matches}
     covered.update((key(r['home'],r['away'],r['competition']),r['kickoff']) for r in known
                    if datetime.fromtimestamp(r['kickoff'],MOSCOW).date()==day)
-    try:fixtures=calendar(day) if covered else []
+    try:fixtures=calendar(day)
     except (FootballError,OSError,ValueError):fixtures=[]
     url=soccer.BASE+'/online/&date='+day.isoformat()
     html=cached(url)
+    selected={key(m.home,m.away,m.competition) for m in matches}
+    from forecast_reserve import verified_upcoming, V8_NAMES
+    from sports_identity import same_match
+    for m in fixtures:
+        pair=key(m.home,m.away,m.competition)
+        if (pair[2] not in V8_NAMES or pair in selected
+                or (pair,m.kickoff) in covered or m.kickoff<=time.time()+300
+                or datetime.fromtimestamp(m.kickoff,MOSCOW).date()!=day
+                or sum(same_match(m,x) for x in fixtures)!=1):
+            continue
+        try:verified=verified_upcoming(m,day,time.time())
+        except (FootballError,OSError,ValueError,TypeError,KeyError,IndexError) as exc:
+            print('Reserve fixture unavailable',m.home,m.away,type(exc).__name__)
+            continue
+        rows.append(dict(id=verified.id,home=verified.home,away=verified.away,
+                         competition=verified.competition,url=verified.url,verified_match=verified))
+        covered.add((pair,m.kickoff))
+        selected.add(pair)
     if not html and fixtures and all((key(m.home,m.away,m.competition),m.kickoff) in covered
                                     for m in fixtures):
         return rows
@@ -114,8 +134,7 @@ def calendar_rows(day, known=()):
     except FootballError:
         if not rows:raise FootballError('reserve_calendar_empty')
         return rows
-    fnk={key(m.home,m.away,m.competition) for m in matches}
-    return rows+[r for r in extra if key(r['home'],r['away'],r['competition']) not in fnk]
+    return rows+[r for r in extra if key(r['home'],r['away'],r['competition']) not in selected]
 
 
 def run(days=3,limit=20,write=False,with_model=False,folder=JOURNAL):

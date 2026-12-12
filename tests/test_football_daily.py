@@ -120,6 +120,7 @@ class DailyTests(unittest.TestCase):
         import forecast_cycle as cycle
         from live_football import FootballError
         with patch.object(cycle.soccer, 'fetch', side_effect=FootballError('captcha')), \
+             patch('forecast_reserve.calendar',return_value=[]), \
              patch('soccer365_cache.cached',return_value=None), \
              patch('kulichki_football.KulichkiScoreboard.prediction_matches', return_value=[]):
             with self.assertRaisesRegex(FootballError, 'reserve_calendar_empty'):

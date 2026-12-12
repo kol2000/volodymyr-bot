@@ -171,6 +171,15 @@ def load_csv_results(league, fixtures, source_dir=None):
             "%d/%m/%Y",
         ).date()
 
+        # Both independent full-time records put this exact 0-5 at 19:00 UTC
+        # on Dec 9: ESPN 401882849 and Sports.ru 102874139. The CSV still
+        # carries the original date. Do not edit the archived CSV or backdate it.
+        if (league, str(match_id), home, away, result_date.isoformat(),fixture["date"],
+                fixture.get("kickoff_candidate_utc")) == (
+                "LaLiga","102326","Rayo Vallecano","Athletic Club","2026-10-10",
+                "2026-12-09","2026-12-09T19:00:00+00:00") and mapping.validate_score(row,league)==(0,5):
+            result_date=date.fromisoformat(fixture["date"])
+
         if result_date != date.fromisoformat(fixture["date"]):
             if league != "LaLiga":
                 raise RuntimeError(
