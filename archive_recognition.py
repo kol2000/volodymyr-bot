@@ -13,12 +13,8 @@ LEASE_SECONDS = 900
 
 SUPPORTED = (
     "photo",
-    "thumbnail",
     "sticker",
-    "animation",
-    "video_note",
-    "voice",
-    "voice_message"
+    "animation"
 )
 
 SCHEMA = """
