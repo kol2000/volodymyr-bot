@@ -3,7 +3,6 @@ import contextlib
 import json
 import logging
 import queue
-from pathlib import Path
 import random
 import re
 import sqlite3
@@ -656,18 +655,6 @@ class Bot:
         self.analytics_jobs = queue.Queue(maxsize=4)
 
         import os
-        self.archive_enabled = os.environ.get(
-            'BUBUS_MEDIA_ARCHIVE', '1'
-        ).strip().lower() in ('1', 'true', 'yes', 'on')
-
-        self.archive_root = (
-            Path(self.store.path).parent / 'media_archive'
-        ) if self.archive_enabled else None
-
-        self.archive_database = (
-            self.archive_root / 'database/archive.sqlite3'
-        ) if self.archive_enabled else None
-
         self.parallel_queues = os.environ.get(
             'BUBUS_AI_PARALLEL_QUEUES', '0'
         ).strip().lower() in ('1', 'true', 'yes', 'on')
@@ -931,22 +918,6 @@ class Bot:
         message = update.get('message')
         if not message:
             return
-
-        from archive_runtime import ASK
-        archive_question = ASK.match(message.get('text') or '')
-        if self.archive_enabled and not archive_question:
-            try:
-                from archive_live import capture as archive_capture
-                archive_capture(
-                    message,
-                    self.store.get('chat_id'),
-                    self.archive_database
-                )
-            except Exception as error:
-                LOG.warning(
-                    'Archive capture failed: %s',
-                    type(error).__name__
-                )
         # The service-message sender can be an inviter, including another bot.
         # Match the joining member, never the sender or the displayed name.
         if message.get('new_chat_members'):
@@ -985,64 +956,6 @@ class Bot:
             self.store.set('next_auto', time.time() + self.random.uniform(3600, 10800))
         if not self.allowed(chat_id):
             return
-        from archive_privacy import COMMANDS as ARCHIVE_COMMANDS
-
-        if command in ARCHIVE_COMMANDS or command in ('/archive_find', '/archive_ask') or archive_question:
-            if (
-                private
-                or chat_id != self.store.get('chat_id')
-                or message['chat'].get('type') not in ('group', 'supergroup')
-                or type(user_id) is not int
-                or user_id <= 0
-                or message.get('sender_chat')
-            ):
-                return
-
-            if not self.archive_enabled:
-                self.notify(
-                    chat_id,
-                    'Долговременный архив пока не включён.',
-                    message['message_id']
-                )
-                return
-
-            try:
-                if command in ('/archive_find', '/archive_ask') or archive_question:
-                    query = archive_question[1] if archive_question else text[len(text.split()[0]):].strip()
-                    try:
-                        self.archive_runtime.requests.put_nowait((
-                            chat_id, user_id, query, message['message_id'], command != '/archive_find'
-                        ))
-                    except queue.Full:
-                        self.notify(chat_id, 'Поиск занят. Попробуй чуть позже.', message['message_id'])
-                    return
-                from archive_privacy import action as archive_action
-
-                response = archive_action(
-                    command,
-                    chat_id,
-                    user_id,
-                    self.archive_database
-                )
-
-                self.notify(
-                    chat_id, response,
-                    message['message_id']
-                )
-
-            except Exception as error:
-                LOG.warning(
-                    'Archive privacy error: %s',
-                    type(error).__name__
-                )
-                self.notify(
-                    chat_id,
-                    'Не удалось изменить настройки архива.',
-                    message['message_id']
-                )
-
-            return
-
         if command and command not in COMMUNITY_COMMANDS | FOOTBALL_COMMANDS | FEATURE_COMMANDS | LEARNING_COMMANDS | PARTICIPANT_COMMANDS | PERSONAL_COMMANDS | {'/read', '/bubus', '/predict', '/weather', '/convert', '/start', '/auto_on', '/auto_off', '/status', '/quality'}:
             return
         if (not private and user_id and (message.get('from', {}).get('username') or '').casefold() == TEASE_USERNAME
@@ -2222,36 +2135,7 @@ class Bot:
         self.username = identity['username']
         if self.telegram.call('getWebhookInfo').get('url'):
             raise APIError('У этого токена уже настроен webhook; нужен отдельный бот')
-        from archive_runtime import MENU, Runtime
-        menu = COMMANDS + (MENU if self.archive_enabled else [])
-        self.telegram.call('setMyCommands', commands=[{'command': cmd[1:], 'description': desc} for cmd, desc in menu])
-        if self.archive_enabled:
-            try:
-                from archive_download import worker as archive_worker
-
-                self.archive_runtime = Runtime(self)
-                self.archive_runtime.start()
-
-                threading.Thread(
-                    target=archive_worker,
-                    args=(
-                        self.telegram,
-                        self.archive_database,
-                        self.archive_root
-                    ),
-                    daemon=True,
-                    name='bubus-archive-download'
-                ).start()
-
-                LOG.info('Local media archive enabled')
-
-            except Exception as error:
-                self.archive_enabled = False
-                LOG.warning(
-                    'Archive disabled after startup error: %s',
-                    type(error).__name__
-                )
-
+        self.telegram.call('setMyCommands', commands=[{'command': cmd[1:], 'description': desc} for cmd, desc in COMMANDS])
         threading.Thread(target=self.worker, daemon=True).start()
         threading.Thread(target=self.utility_worker, daemon=True).start()
 
