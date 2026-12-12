@@ -6,14 +6,21 @@ from safe_recovery import allowed,UNITS
 
 
 class HealthTests(unittest.TestCase):
+    def test_sports_short_names_do_not_trigger_page_lookup(self):
+        row=dict(home='Ипсвич',away='Ньюкасл',competition='Чемпионат Англии')
+        known={('european_league','ипсвич','ньюкасл')}
+        self.assertEqual(h.coverage([dict(row,home='Ипсвич Таун')],known,None,
+            lambda _: self.fail('unexpected lookup'))['status'],'ok')
+
     def test_captcha_is_source_warning_not_network_failure(self):
         with patch('kulichki_football.fetch_html',return_value='html'), patch(
                 'kulichki_football.parse_home',return_value=[{}]), patch(
-                'soccer365_football.fetch',side_effect=ValueError()), patch(
+                'soccer365_football.fetch',side_effect=AssertionError()) as request, patch(
                 'soccer365_cooldown.detail',return_value='Soccer365 требует капчу'), patch(
                 'sports_calendar.DatedCalendar') as calendar:
-            calendar.return_value.return_value=[1]
+            calendar.return_value.return_value=[]
             checks=h.sources_and_coverage()
+            request.assert_not_called()
             self.assertEqual(checks['Soccer365']['status'],'warn')
             self.assertEqual(checks['Сеть/VPN']['status'],'ok')
             calendar.return_value.side_effect=TimeoutError()

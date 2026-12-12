@@ -110,6 +110,7 @@ class DailyTests(unittest.TestCase):
         m = Match('fnk:2026:123', 'Чемпионат Германии', 'Бавария', 'Падерборн', self.now,
                   'scheduled', '', None, None, 'https://football.kulichki.net/trans/2026/123-Bayern.htm')
         with patch.object(cycle.soccer, 'fetch', side_effect=FootballError('captcha')), \
+             patch('forecast_reserve.calendar',return_value=[]), patch('soccer365_cache.cached',return_value=None), \
              patch('kulichki_football.KulichkiScoreboard.prediction_matches', return_value=[m]):
             rows = cycle.calendar_rows(datetime.fromtimestamp(self.now, MOSCOW).date())
         self.assertEqual(rows[0]['id'], m.id)
@@ -119,6 +120,7 @@ class DailyTests(unittest.TestCase):
         import forecast_cycle as cycle
         from live_football import FootballError
         with patch.object(cycle.soccer, 'fetch', side_effect=FootballError('captcha')), \
+             patch('soccer365_cache.cached',return_value=None), \
              patch('kulichki_football.KulichkiScoreboard.prediction_matches', return_value=[]):
             with self.assertRaisesRegex(FootballError, 'reserve_calendar_empty'):
                 cycle.calendar_rows(datetime.fromtimestamp(self.now, MOSCOW).date())

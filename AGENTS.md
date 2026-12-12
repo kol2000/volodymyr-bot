@@ -26,6 +26,10 @@ Systemd oneshot: RestartForceExitStatus запрещён. Для выбороч�
 bash -n проверяет только синтаксис установщика, не настройки systemd.
 
 Soccer365: soccer365_cooldown.py соблюдает Retry-After/CAPTCHA между процессами.
+Все сетевые запросы футбольных модулей идут через soccer365_football.fetch.
+soccer365_cache.py хранит сжатые страницы и почасовые requests/hits/failures
+в state/soccer365_cache.sqlite3. Диагностика читает только кэш Soccer365.
+ФНК и Sports.ru приоритетны. Для V8 сохранять проверенные ID ФНК или Soccer365.
 Не обходить проверку и не маскировать неполноту research batch успешным статусом.
 Прогнозный ФНК lookup не меняет live selection. goal_channel_names.py содержит
 алиасы только видео; не менять checksum словаря математической модели ради подписи.

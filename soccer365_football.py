@@ -81,6 +81,28 @@ def soccer365_ssl_context():
 
 def fetch(url):
  if url!=BASE+'/online/' and not re.fullmatch(re.escape(BASE)+r'/online/&date=20\d{2}-\d{2}-\d{2}',url) and not valid_url(url):raise FootballError('soccer365_invalid_url')
+ from soccer365_cache import get
+ return get(url,_download,_lifetime)
+
+def _lifetime(url,html,now):
+ if url.startswith(BASE+'/online/'):
+  if 'live_comptt_bd' not in html:return 0
+  if '&date=' in url:return 3600
+  local=datetime.fromtimestamp(now,MOSCOW)
+  return min(900,86400-local.hour*3600-local.minute*60-local.second)
+ root=Document(html).root
+ box=next((n for n in root.walk() if n.attrs.get('id')=='game_events'),None)
+ if not box or not re.search(r'\bvar\s+game_id\s*=\s*\d+\s*;',html):return 0
+ label=text(box.find('live_game_status')).casefold()
+ scores=[text(n) for n in box.walk() if n.has('live_game_goal')]
+ if 'заверш' in label and len(scores)>=2 and all(v.isdigit() for v in scores[:2]):
+  return 21600 if '/games/' in url else 1800
+ start=re.search(r'\bvar\s+game_start\s*=\s*(\d{10})\s*;',html)
+ if start and int(start[1])>now+300 and (not label or 'не начал' in label or 'начало' in label):
+  return min(900,int(start[1])-now-300)
+ return 30
+
+def _download(url):
  from soccer365_cooldown import check,remember
  check()
  try:
@@ -88,12 +110,18 @@ def fetch(url):
   with urllib.request.urlopen(
       req, timeout=12, context=soccer365_ssl_context()
   ) as r:
+   if r.headers.get('X-Captcha','').lower()=='required' or r.headers.get('Retry-After'):
+    raise FootballError('soccer365_'+remember(r.headers))
    # Completed live pages can redirect to the same site's match card.
    # broadcast() independently verifies the immutable game id and both teams.
    if (r.url!=url and not (valid_url(url) and valid_url(r.url))) or 'text/html' not in r.headers.get('Content-Type',''):raise FootballError('soccer365_response')
    raw=r.read(3000001)
    if len(raw)>3000000:raise FootballError('soccer365_page_size')
-   return raw.decode('utf-8')
+   page=raw.decode('utf-8')
+   if 'captcha' in page.lower() and 'live_comptt_bd' not in page and 'game_events' not in page:
+    remember({'X-Captcha':'required'})
+    raise FootballError('soccer365_captcha_required')
+   return page
  except urllib.error.HTTPError as error:
   try:reason=remember(error.headers or {})
   finally:error.close()
@@ -208,7 +236,12 @@ class SupplementedScoreboard:
   # Separate read-only calendar lookup: never change the live monitoring selection.
   from live_football import select_matches
   url=BASE+'/online/&date='+day.isoformat()
-  errors=[]
+  errors=[];primary=[]
+  if hasattr(self.primary,'prediction_matches'):
+   try:
+    primary=self.primary.prediction_matches(day,query)
+    if primary and query:return primary
+   except FootballError as error:errors.append(str(error))
   try:rows=listing(self.fetch(url), include_regions=True)
   except FootballError as error:rows=[];errors.append(str(error))
   candidates=[r for r in rows if select_matches([Match(r['id'],r['competition'],r['home'],r['away'],0,'scheduled','',None,None,r['url'])],query)]
@@ -217,20 +250,25 @@ class SupplementedScoreboard:
    except FootballError:return None
   with ThreadPoolExecutor(max_workers=4) as pool:matches=list(pool.map(load,candidates))
   matches=[m for m in matches if m and datetime.fromtimestamp(m.kickoff,MOSCOW).date()==day]
-  if not matches and hasattr(self.primary,'prediction_matches'):
-   try:matches=self.primary.prediction_matches(day,query)
-   except FootballError as error:errors.append(str(error))
+  if not matches:matches=primary
   if not matches and errors:raise FootballError('; '.join(sorted(set(errors))))
   return matches
 
- def day(self,day):
+ def day(self,day, *, sports=(), calendar_ok=False):
   with self.lock:
    now=self.clock();errors=[]
    self.primary.follow_updates=self.follow_updates
    try:main,checked=self.primary.day(day)
    except FootballError as error:main=[];checked=now;errors.append(str(error))
    try:
-    if now-self.list_at>=300 or not self.list_at:self.selected=listing(self.fetch(BASE+'/online/'));self.list_at=now
+    if now-self.list_at>=300 or not self.list_at or getattr(self,'list_day',day)!=day:
+     if calendar_ok and not errors and (main or sports) and self.fetch is fetch:
+      from soccer365_cache import cached
+      page=cached(BASE+'/online/&date='+day.isoformat())
+      if page:self.selected=listing(page)
+      else:self.selected=[]
+     else:self.selected=listing(self.fetch(BASE+'/online/'))
+     self.list_at=now;self.list_day=day
    except FootballError as error:errors.append(str(error))
    selected={r['id']:r for r in self.selected}
    for m in self.matches.values():
@@ -242,6 +280,10 @@ class SupplementedScoreboard:
                      or 0<=now-m.kickoff<6*3600]
    # FNK is preferred, except a previously announced supplemental match keeps its identity.
    wanted=[r for r in selected.values() if r['id'] in seen or not any(same(m,r) for m in known)]
+   if sports:
+    from sports_identity import competition_key
+    wanted=[r for r in wanted if not any(same(m,r) and competition_key(m.competition)
+            and competition_key(m.competition)==competition_key(r['competition']) for m in sports)]
    # A temporary failure must not switch an announced game to a new FNK id.
    main=[m for m in main if not any(r['id'] in seen and same(m,r) for r in wanted)]
    failed=set()

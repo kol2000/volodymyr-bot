@@ -88,25 +88,44 @@ def primary_result(record):
     return soccer.broadcast(soccer.fetch(record['source_url']),dict(id=record['match_id'],home=record['home'],away=record['away'],competition=record['competition'],url=record['source_url']))
 
 
-def calendar_rows(day):
-    """Independent FNK fallback, with real IDs and fresh verified match pages."""
-    try:
-        return soccer.listing(soccer.fetch(soccer.BASE+'/online/&date='+day.isoformat()), include_regions=True)
+def calendar_rows(day, known=()):
+    """Prefer verified FNK pages. Sports fixtures alone cannot supply V8 IDs."""
+    from kulichki_football import KulichkiScoreboard
+    from forecast_reserve import calendar
+    from sports_identity import competition_key
+    from soccer365_cache import cached
+    def key(home,away,competition):
+        return soccer.live_identity(home),soccer.live_identity(away),competition_key(competition) or competition
+    try:matches=KulichkiScoreboard().prediction_matches(day)
+    except (FootballError,OSError,ValueError):matches=[]
+    rows=[dict(id=m.id,home=m.home,away=m.away,competition=m.competition,
+               url=m.url,verified_match=m) for m in matches]
+    covered={(key(m.home,m.away,m.competition),m.kickoff) for m in matches}
+    covered.update((key(r['home'],r['away'],r['competition']),r['kickoff']) for r in known
+                   if datetime.fromtimestamp(r['kickoff'],MOSCOW).date()==day)
+    try:fixtures=calendar(day) if covered else []
+    except (FootballError,OSError,ValueError):fixtures=[]
+    url=soccer.BASE+'/online/&date='+day.isoformat()
+    html=cached(url)
+    if not html and fixtures and all((key(m.home,m.away,m.competition),m.kickoff) in covered
+                                    for m in fixtures):
+        return rows
+    try:extra=soccer.listing(html or soccer.fetch(url),include_regions=True)
     except FootballError:
-        from kulichki_football import KulichkiScoreboard
-        matches = KulichkiScoreboard().prediction_matches(day)
-        if not matches:
-            raise FootballError('reserve_calendar_empty')
-        return [dict(id=m.id, home=m.home, away=m.away, competition=m.competition,
-                     url=m.url, verified_match=m) for m in matches]
+        if not rows:raise FootballError('reserve_calendar_empty')
+        return rows
+    fnk={key(m.home,m.away,m.competition) for m in matches}
+    return rows+[r for r in extra if key(r['home'],r['away'],r['competition']) not in fnk]
 
 
 def run(days=3,limit=20,write=False,with_model=False,folder=JOURNAL):
     stats=Counter();now=time.time();today=datetime.fromtimestamp(now,MOSCOW).date();service=Predictions(None);model=configured_model() if with_model else None
     known_ids = set()
+    known=[]
 
     for path in (Path(folder)/'observations').glob('*.json'):
         record = read_observation(path)
+        known.append(record)
         known_ids.add((
             record["match_id"],
             model_family(record),
@@ -114,7 +133,7 @@ def run(days=3,limit=20,write=False,with_model=False,folder=JOURNAL):
     # A failed fixture/source must not block the other leagues.
     for offset in range(days):
         day=today+timedelta(days=offset)
-        try:rows=calendar_rows(day)
+        try:rows=calendar_rows(day,known)
         except FootballError as e:stats['calendar_error']+=1;print(day,type(e).__name__);continue
         for row in rows:
             if not competition_kind(row['competition']):continue

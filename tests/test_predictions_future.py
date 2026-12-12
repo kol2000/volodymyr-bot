@@ -22,7 +22,7 @@ class FutureTests(unittest.TestCase):
    calls.append(url)
    if '/online/' in url:return (FIX/'2026-11-22.html').read_text()
    return (FIX/'liverpool.html').read_text()
-  source=s.SupplementedScoreboard(clock=lambda:NOW,fetcher=fetch)
+  source=s.SupplementedScoreboard(clock=lambda:NOW,fetcher=fetch,primary=object())
   rows=source.prediction_matches(date(2026,11,22),'Ливерпуль МЮ')
   self.assertEqual(len(rows),1);self.assertEqual(rows[0].away,'Манчестер Юнайтед')
   self.assertEqual(rows[0].status,'scheduled');self.assertEqual(source.matches,{})

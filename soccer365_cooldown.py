@@ -33,7 +33,10 @@ def remember(headers):
  except ValueError:
   try:delay=parsedate_to_datetime(value).timestamp()-time.time()
   except (ValueError,TypeError,OverflowError):delay=3600 if captcha else 60
- delay=max(30,min(delay,86400))
+ delay=max(30,delay) if math.isfinite(delay) else 3600
+ # Never shorten a server-requested pause.
+ current=pause()
+ if current and current['until']>=time.time()+delay:return current['reason']
  data=dict(until=time.time()+delay,reason='captcha_required' if captcha else 'retry_after')
  FILE.parent.mkdir(parents=True,exist_ok=True)
  name=None

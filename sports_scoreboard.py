@@ -71,7 +71,22 @@ class SportsScoreboard:
         self.primary.follow_updates = self.follow_updates
 
         try:
-            primary, checked = self.primary.day(day)
+            calendar = self.calendar(day) if self.dated_calendar else self.calendar()
+        except Exception as error:
+            calendar = []
+            errors.append("sports_calendar_" + type(error).__name__)
+
+        try:
+            from soccer365_football import SupplementedScoreboard
+            if isinstance(self.primary, SupplementedScoreboard):
+                covered = [m for m in calendar if m.url not in self.failures
+                           and 0 <= now-m.kickoff < 6*3600
+                           and datetime.fromtimestamp(m.kickoff,MOSCOW).date()==day
+                           and not excluded_competition(m.competition)]
+                primary, checked = self.primary.day(day, sports=covered,
+                    calendar_ok=bool(calendar) and not self.failures)
+            else:
+                primary, checked = self.primary.day(day)
 
             if getattr(self.primary, "last_error", ""):
                 errors.append(self.primary.last_error)
@@ -148,17 +163,6 @@ class SportsScoreboard:
                     "Primary regression suppressed: %s",
                     match_id
                 )
-
-        try:
-            calendar = (
-                self.calendar(day)
-                if self.dated_calendar
-                else self.calendar()
-            )
-
-        except Exception as error:
-            calendar = []
-            errors.append("sports_calendar_" + type(error).__name__)
 
         for candidate in calendar:
 

@@ -174,7 +174,7 @@ def coverage(rows,known,today,load_match):
     from forecast_service import competition_kind
     expected=set();missing=set();other_day=0;unverified=0
     for row in rows:
-        key=(competition_kind(row['competition']),soccer.identity(row['home']),soccer.identity(row['away']))
+        key=(competition_kind(row['competition']),soccer.live_identity(row['home']),soccer.live_identity(row['away']))
         if not key[0]:continue
         if key in known:
             expected.add(key);continue
@@ -196,55 +196,54 @@ def coverage(rows,known,today,load_match):
 def sources_and_coverage():
     import kulichki_football as fnk
     import soccer365_football as soccer
-    from forecast_service import JOURNAL,read_observation,competition_kind
-    out={};reachable=0;paused=False
-    for name,fetch,parse,url in [('ФНК',fnk.fetch_html,fnk.parse_home,fnk.BASE+'/'),('Soccer365',soccer.fetch,lambda text:soccer.listing(text,include_regions=True),soccer.BASE+'/online/&date='+datetime.now(MOSCOW).date().isoformat())]:
-        try:
-            html=fetch(url);reachable+=1
-            if name=='ФНК':
-                try:
-                    rows=parse(html)
-                except fnk.FootballError as error:
-                    if str(error)!='missing_daily_selection':
-                        raise
-                    rows=fnk.parse_calendar(
-                        fnk.fetch_html(fnk.BASE+'/trans/?_='+str(time.time_ns())),
-                        datetime.now(MOSCOW).date()
-                    )
-                    out[name]=result('ok',
-                        f'Резервный календарь: матчей сегодня {len(rows)}')
-                    continue
-            else:
-                rows=parse(html)
-            out[name]=result('ok' if rows else 'unknown',f'Распознано матчей: {len(rows)}'+('' if rows else '; пустой календарь требует сверки'))
-            if name=='Soccer365':
-                try:
-                    today=datetime.now(MOSCOW).date()
-                    known=set()
-                    for path in (JOURNAL/'observations').glob('*.json'):
-                        r=read_observation(path)
-                        if datetime.fromtimestamp(r['kickoff'],MOSCOW).date()==today:
-                            known.add((r['kind'],soccer.identity(r['home']),soccer.identity(r['away'])))
-                    out['Полнота прогнозов']=coverage(rows,known,today,
-                        lambda row:soccer.broadcast(soccer.fetch(row['url']),row))
-                except Exception as error:
-                    out['Полнота прогнозов']=result('error',type(error).__name__+' при проверке журнала прогнозов')
-        except Exception as error:
-            from soccer365_cooldown import detail as source_pause
-            pause=source_pause() if name=='Soccer365' else ''
-            paused=bool(pause)
-            out[name]=result('warn' if pause else 'error',pause.removeprefix('Soccer365 ') or type(error).__name__+': '+str(error)[:200])
-    expected=2-int(paused)
-    if paused:
-        from sports_calendar import DatedCalendar
-        expected+=1
-        try:
-            matches=DatedCalendar()(datetime.now(MOSCOW).date())
-            reachable+=1
-            out['Sports.ru']=result('ok' if matches else 'unknown',f'В календаре матчей — {len(matches)}')
-        except Exception as error:
-            out['Sports.ru']=result('warn',type(error).__name__)
-    out['Сеть/VPN']=result('ok' if reachable==expected else 'warn',f'HTTP-доступ к источникам {reachable}/{expected}'+(' (ФНК и Sports.ru)' if paused else ' (ФНК и Soccer365)'))
+    from soccer365_cache import cached
+    from soccer365_cooldown import detail
+    from sports_calendar import DatedCalendar
+    from forecast_service import JOURNAL,read_observation
+    today=datetime.now(MOSCOW).date()
+    out={};reachable=0
+    try:
+        html=fnk.fetch_html(fnk.BASE+'/')
+        reachable+=1
+        try:rows=fnk.parse_home(html)
+        except fnk.FootballError as error:
+            if str(error)!='missing_daily_selection':raise
+            rows=fnk.parse_calendar(fnk.fetch_html(fnk.BASE+'/trans/?_='+str(time.time_ns())),today)
+        out['ФНК']=result('ok' if rows else 'unknown',f'Распознано матчей — {len(rows)}')
+    except Exception as error:
+        out['ФНК']=result('error',type(error).__name__)
+    matches=[]
+    try:
+        matches=DatedCalendar()(today)
+        reachable+=1
+        out['Sports.ru']=result('ok' if matches else 'unknown',f'В календаре матчей — {len(matches)}')
+    except Exception as error:
+        out['Sports.ru']=result('warn',type(error).__name__)
+    out['Сеть/VPN']=result('ok' if reachable==2 else 'warn',f'HTTP-доступ к источникам {reachable}/2 (ФНК и Sports.ru)')
+    # Diagnostics never initiate Soccer365 traffic or convert an expired pause into success.
+    pause=detail()
+    out['Soccer365']=result('warn' if pause else 'unknown',
+        pause.removeprefix('Soccer365 ') or 'Нет свежего календаря в кэше')
+    try:
+        html=cached(soccer.BASE+'/online/&date='+today.isoformat())
+        rows=soccer.listing(html,include_regions=True) if html else []
+        if rows and not pause:
+            out['Soccer365']=result('ok',f'В кэше матчей — {len(rows)}')
+        if not rows:
+            from sports_identity import competition_key
+            labels=dict(epl='Чемпионат Англии',seriea='Чемпионат Италии',laliga='Чемпионат Испании',
+                        bundesliga='Чемпионат Германии',ligue1='Чемпионат Франции',rpl='Премьер-лига России')
+            rows=[dict(home=m.home,away=m.away,competition=labels.get(competition_key(m.competition),m.competition),
+                       fixture=m) for m in matches]
+        known=set()
+        for path in (JOURNAL/'observations').glob('*.json'):
+            r=read_observation(path)
+            if datetime.fromtimestamp(r['kickoff'],MOSCOW).date()==today:
+                known.add((r['kind'],soccer.live_identity(r['home']),soccer.live_identity(r['away'])))
+        out['Полнота прогнозов']=coverage(rows,known,today,
+            lambda row:row.get('fixture') or soccer.broadcast(cached(row['url']) or '',row))
+    except Exception as error:
+        out['Полнота прогнозов']=result('error',type(error).__name__+' при проверке календаря и журнала')
     return out
 
 
