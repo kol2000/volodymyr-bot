@@ -140,7 +140,8 @@ def join_videos(paths, output, ffmpeg):
 
 
 def refresh_match(selection, *, retained_max_age=6*3600):
-    if selection.get("source") == "Sports.ru" or selection["id"].startswith("sports:"):
+    if selection.get("source") == "Sports.ru" or selection.get("id", "").startswith("sports:"):
+        from soccer365_football import live_identity
         from sports_shadow import fetch_match
         from sports_source import parse_match
         from sports_calendar import valid_url as sports_url
@@ -149,7 +150,9 @@ def refresh_match(selection, *, retained_max_age=6*3600):
             raise AttachError("Некорректная ссылка Sports.ru")
         match = parse_match(fetch_match(selection['url']))
         if (match.url != selection['url'] or match.kickoff != selection['kickoff']
-                or match.home != selection['home'] or match.away != selection['away']
+                or not selection.get('id')
+                or live_identity(match.home) != live_identity(selection['home'])
+                or live_identity(match.away) != live_identity(selection['away'])
                 or (selection['id'].startswith('sports:') and selection['id'] != match.id)):
             raise AttachError("Идентификаторы матча Sports.ru не совпадают")
         return replace(match, id=selection['id'], competition=selection['competition'])
