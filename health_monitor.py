@@ -71,17 +71,40 @@ def video_jobs():
     with db() as conn:
         counts=dict(conn.execute("SELECT status,count(*) FROM goal_video_jobs WHERE (status IN ('editing','uncertain','album_editing','album_uncertain','failed') AND created>?) OR (status='pending' AND expires<?) GROUP BY status",(now-7*86400,now-900)))
         stalled=conn.execute("SELECT count(*) FROM goal_video_jobs j LEFT JOIN goal_video_diagnostics d USING(chat_id,message_id) WHERE j.status='pending' AND j.created<? AND j.expires>? AND coalesce(d.checked,0)<?",(now-1200,now,now-1200)).fetchone()[0]
-        missing=conn.execute("""SELECT count(*), max(n) FROM (
-            SELECT j.match_id, count(*) n FROM goal_video_jobs j
+        missing=conn.execute("""
+            SELECT j.chat_id,j.match_id, count(*) n FROM goal_video_jobs j
             LEFT JOIN goal_video_diagnostics d USING(chat_id,message_id)
             WHERE j.created BETWEEN ? AND ? AND
               (j.status='pending' OR (j.status='cancelled' AND d.reason='expired'))
-            GROUP BY j.match_id HAVING count(*)>=2
-        )""",(now-6*3600,now-1800)).fetchone()
-    detail=f'Просроченные/неопределённые: {counts}; без проверки 20 мин: {stalled}.'
-    if missing[0]:
-        detail+=f' Матчей с двумя и более голами без видео дольше 30 мин: {missing[0]}. Максимум за матч: {missing[1]}.'
-    return result('warn' if counts or stalled or missing[0] else 'ok', detail)
+            GROUP BY j.chat_id,j.match_id HAVING count(*)>=2
+        """,(now-6*3600,now-1800)).fetchall()
+        names=[]
+        covered=0
+        tables={r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        fields={row[1] for row in conn.execute('PRAGMA table_info(goal_video_jobs)')}
+        for chat,mid,n in sorted(missing,key=lambda x:-x[2]):
+            label=mid
+            if 'payload' in fields:
+                row=conn.execute('SELECT payload FROM goal_video_jobs WHERE chat_id=? AND match_id=? LIMIT 1',(chat,mid)).fetchone()
+                try:
+                    p=json.loads(row[0])
+                    label=f"{p['home']} — {p['away']}"
+                    if {'match_album_trials','messages'} <= tables and conn.execute("""
+                        SELECT 1 FROM match_album_trials a JOIN messages m USING(chat_id,message_id)
+                        WHERE a.chat_id=? AND a.status='attached' AND m.human=0
+                        AND m.timestamp BETWEEN ? AND ? AND instr(coalesce(m.body,m.text),?)>0
+                        LIMIT 1""",(chat,p['kickoff'],p['kickoff']+21600,label+' · ')).fetchone():
+                        covered+=1
+                        continue
+                except (ValueError,TypeError,KeyError):pass
+            names.append(f'{label} ({n})')
+    detail=[]
+    if counts:detail.append(f'Ошибки очереди {counts}')
+    if stalled:detail.append(f'Без проверки 20 мин — {stalled}')
+    if names:detail.append('Без отдельных роликов более 30 мин — '+', '.join(names))
+    summary='. '.join(detail) or 'Зависших заданий нет'
+    if covered:summary+=f'. С итоговой нарезкой вместо отдельных видео — {covered}'
+    return result('warn' if detail else 'ok', summary)
 
 
 def outcome_coverage():
@@ -174,7 +197,7 @@ def sources_and_coverage():
     import kulichki_football as fnk
     import soccer365_football as soccer
     from forecast_service import JOURNAL,read_observation,competition_kind
-    out={};reachable=0
+    out={};reachable=0;paused=False
     for name,fetch,parse,url in [('ФНК',fnk.fetch_html,fnk.parse_home,fnk.BASE+'/'),('Soccer365',soccer.fetch,lambda text:soccer.listing(text,include_regions=True),soccer.BASE+'/online/&date='+datetime.now(MOSCOW).date().isoformat())]:
         try:
             html=fetch(url);reachable+=1
@@ -209,8 +232,19 @@ def sources_and_coverage():
         except Exception as error:
             from soccer365_cooldown import detail as source_pause
             pause=source_pause() if name=='Soccer365' else ''
-            out[name]=result('warn' if pause else 'error',pause or type(error).__name__+': '+str(error)[:200])
-    out['Сеть/VPN']=result('ok' if reachable==2 else 'warn','HTTP-доступ к источникам: '+str(reachable)+'/2. VPN на ВМ не управляется; удалённый туннель не перезапускается')
+            paused=bool(pause)
+            out[name]=result('warn' if pause else 'error',pause.removeprefix('Soccer365 ') or type(error).__name__+': '+str(error)[:200])
+    expected=2-int(paused)
+    if paused:
+        from sports_calendar import DatedCalendar
+        expected+=1
+        try:
+            matches=DatedCalendar()(datetime.now(MOSCOW).date())
+            reachable+=1
+            out['Sports.ru']=result('ok' if matches else 'unknown',f'В календаре матчей — {len(matches)}')
+        except Exception as error:
+            out['Sports.ru']=result('warn',type(error).__name__)
+    out['Сеть/VPN']=result('ok' if reachable==expected else 'warn',f'HTTP-доступ к источникам {reachable}/{expected}'+(' (ФНК и Sports.ru)' if paused else ' (ФНК и Soccer365)'))
     return out
 
 
@@ -237,10 +271,8 @@ def forecasts():
     good=not missing and status=='success' and age<3*3600
     failed=command('systemctl','list-units','--state=failed','--no-legend','--plain').splitlines()
     legacy=[line.split()[0] for line in failed if line.startswith('bubus-') and 'forecast-cycle' not in line]
-    from soccer365_cooldown import detail as source_pause
-    pause=source_pause()
     summary=f'Неактивные таймеры: {len(missing)}; цикл {status}, {int(age/60)} мин назад; упавшие службы: {len(legacy)}; {", ".join(legacy) or "нет"}'
-    return result('warn' if not good or legacy or pause else 'ok',summary+('; '+pause if pause else ''))
+    return result('warn' if not good or legacy else 'ok',summary)
 
 
 def backup():

@@ -19,7 +19,7 @@ LOG = logging.getLogger("volodymyr")
 
 class SportsScoreboard:
 
-    name = "ФНК + Soccer365 + Sports.ru"
+    name = "ФНК + Sports.ru + Soccer365"
     follow_previous_day = True
 
     def __init__(
@@ -181,7 +181,8 @@ class SportsScoreboard:
                 first = supplied[0]
                 stale_live = (first.status in ('live', 'break') and first.checked
                               and now - first.checked > 300)
-                if now < candidate.kickoff or (not stale_live and first.status not in ('scheduled','unknown')):
+                secondary = first.source == "Soccer365" and first.status != "finished"
+                if now < candidate.kickoff or (not secondary and not stale_live and first.status not in ('scheduled','unknown')):
                     continue
 
             candidates = supplied or [
@@ -216,7 +217,7 @@ class SportsScoreboard:
                 self.failures.pop(candidate.url, None)
                 if supplied and incoming.status not in ("live", "break", "finished"):
                     continue
-                if supplied and stale_live and any(a is not None and (b is None or b < a)
+                if supplied and (stale_live or secondary) and any(a is not None and (b is None or b < a)
                         for a,b in zip((first.home_score,first.away_score),
                                        (incoming.home_score,incoming.away_score))):
                     continue

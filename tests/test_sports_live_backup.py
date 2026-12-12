@@ -47,6 +47,14 @@ class Backup(unittest.TestCase):
         self.assertFalse(same_match(self.s, replace(self.fnk,competition='Чемпионат Англии, женщины')))
         self.assertFalse(same_match(self.s, replace(self.fnk,away='Челси')))
 
+    def test_sports_before_soccer_unless_behind(self):
+        soccer=replace(self.s,id='s365:42',source='Soccer365')
+        self.primary.day.return_value=([soccer],self.now)
+        for score, expected in [(1,'Sports.ru'),(0,'Soccer365')]:
+            with patch('sports_scoreboard.parse_match',return_value=replace(self.s,home_score=score)):
+                rows,_=self.board.day(self.day.date())
+            self.assertEqual([(m.id,m.source) for m in rows],[(soccer.id,expected)])
+
     def test_stale_then_recovered(self):
         self.primary.day.return_value = ([self.fnk], self.now)
         with patch('sports_scoreboard.parse_match',return_value=self.s):

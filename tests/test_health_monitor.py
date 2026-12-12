@@ -6,6 +6,19 @@ from safe_recovery import allowed,UNITS
 
 
 class HealthTests(unittest.TestCase):
+    def test_captcha_is_source_warning_not_network_failure(self):
+        with patch('kulichki_football.fetch_html',return_value='html'), patch(
+                'kulichki_football.parse_home',return_value=[{}]), patch(
+                'soccer365_football.fetch',side_effect=ValueError()), patch(
+                'soccer365_cooldown.detail',return_value='Soccer365 требует капчу'), patch(
+                'sports_calendar.DatedCalendar') as calendar:
+            calendar.return_value.return_value=[1]
+            checks=h.sources_and_coverage()
+            self.assertEqual(checks['Soccer365']['status'],'warn')
+            self.assertEqual(checks['Сеть/VPN']['status'],'ok')
+            calendar.return_value.side_effect=TimeoutError()
+            self.assertEqual(h.sources_and_coverage()['Сеть/VPN']['status'],'warn')
+
     def test_incident_requires_fresh_checks_and_recovery_once(self):
         state={}
         for t in [1,1,2]:

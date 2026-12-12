@@ -49,7 +49,10 @@ def report(folder):
 
 def fetch_result(record):
     failure = None
-    for lookup in (primary_result, reserve_lookup):
+    lookups = (primary_result, reserve_lookup)
+    if record['kind']=='european_league' and record['match_id'].startswith('s365:'):
+        lookups = (reserve_lookup, primary_result)
+    for lookup in lookups:
         try:
             match = lookup(record)
             if match.status == 'finished' and match.kickoff == record['kickoff']:

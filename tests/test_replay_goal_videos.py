@@ -38,6 +38,14 @@ class ReplayTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
+    def test_album_sports_history_is_opt_in(self):
+        row=dict(id='sports:12', kickoff=START, url='https://www.sports.ru/football/match/a-vs-b/')
+        with sqlite3.connect(self.path) as db:
+            db.execute('UPDATE settings SET value=? WHERE key=?',
+                       (json.dumps([row,dict(row,url='https://example.org/')]),PREFIX+'fnk_selection'))
+        self.assertEqual(read_history(self.path, DAY)[0], [])
+        self.assertEqual(read_history(self.path, DAY,include_sports=True)[0], [row])
+
     def test_reads_only_own_confirmed_posts_in_bound_chat_without_writes(self):
         before = self.path.read_bytes()
         selection, posts, status = read_history(self.path, DAY)

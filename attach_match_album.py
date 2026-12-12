@@ -208,7 +208,7 @@ def unique_selections(selected):
 def run(args):
     if not re.fullmatch(r'(?:'+'|'.join(CHANNELS)+r')/[1-9]\d{0,11}', args.source):
         raise AttachError('Некорректный источник.')
-    selected, posts, _ = read_history(STATE / 'bot.sqlite3', date.fromisoformat(args.date))
+    selected, posts, _ = read_history(STATE / 'bot.sqlite3', date.fromisoformat(args.date), include_sports=True)
     targets = [p for p in posts if p[0] == args.message_id and final_card(p[2])]
     if len(targets) != 1:
         raise AttachError('Итоговый пост не найден.')

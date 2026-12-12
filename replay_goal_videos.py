@@ -16,7 +16,7 @@ from kulichki_football import fetch_html, parse_broadcast, valid_url
 from live_football import Document, FootballError, MOSCOW, PREFIX
 
 
-def read_history(path, day):
+def read_history(path, day, *, include_sports=False):
     """Read only the bound chat's bot posts and retained FNK selection in one snapshot."""
     path = Path(path).resolve()
     if not path.is_file():
@@ -40,8 +40,11 @@ def read_history(path, day):
         if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='goal_video_jobs'").fetchone():
             statuses = dict(db.execute('SELECT message_id,status FROM goal_video_jobs WHERE chat_id=?', (chat,)))
     from soccer365_football import valid_url as soccer_url
+    from sports_calendar import valid_url as sports_url
     matches = [r for r in selected if start <= r.get('kickoff', 0) < start + 86400
-               and (valid_url(r.get('url', '')) or soccer_url(r.get('url', '')))]
+               and (valid_url(r.get('url', '')) or soccer_url(r.get('url', ''))
+                    or (include_sports and sports_url(r.get('url',''))
+                        and (r.get('source') == 'Sports.ru' or r.get('id','').startswith('sports:'))))]
     return matches, posts, statuses
 
 

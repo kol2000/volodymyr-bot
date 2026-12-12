@@ -818,7 +818,7 @@ class Football:
             schedule=scoreboard_text(matches, day, checked)
             answer=HTMLMessage('⚽ <b>Уведомления включены в подключённой группе</b>\n'
                                'Начало, изменение счета, перерыв и финал.\n'
-                               'Матчи ФНК и дополнение крупных турниров из Soccer365; /football_off — выключить.\n\n'
+                               'Основной источник — ФНК. Дополнения из Sports.ru и Soccer365. /football_off — выключить.\n\n'
                                + schedule)
             answer.__dict__.update(schedule.__dict__)
             return answer

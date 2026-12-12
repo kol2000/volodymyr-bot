@@ -43,6 +43,18 @@ class FootballRepair(unittest.TestCase):
              patch('espn_finals.final',return_value=result):
             self.assertEqual(forecast_cycle.fetch_result(self.record),result)
 
+    def test_prefer_fnk_then_sports_over_soccer(self):
+        result=self.lookup()
+        self.record['kickoff']=result.kickoff
+        with patch('forecast_cycle.primary_result',return_value=result) as primary, patch(
+                'forecast_cycle.reserve_lookup',return_value=result) as reserve:
+            forecast_cycle.fetch_result(self.record)
+            primary.assert_not_called()
+            reserve.assert_called_once()
+            forecast_cycle.fetch_result(dict(self.record,match_id='fnk:1'))
+            primary.assert_called_once()
+            reserve.assert_called_once()
+
     def test_calendar_no_rollback(self):
         self.assertTrue(calendar.approved_transition(calendar.INITIAL_ID,calendar.JAN14_ID))
         self.assertFalse(calendar.approved_transition(calendar.JAN14_ID,calendar.INITIAL_ID))
