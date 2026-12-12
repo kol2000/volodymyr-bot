@@ -11,7 +11,7 @@ from archive_recognition import (
     fail
 )
 
-IMAGE_TYPES = ("photo", "sticker")
+IMAGE_TYPES = ("photo", "sticker", "animation")
 
 
 def process_one(chat_id, path=DATABASE,

@@ -31,6 +31,24 @@ CREATE TABLE IF NOT EXISTS archive_recognition_jobs (
 
 CREATE INDEX IF NOT EXISTS archive_recognition_pending
 ON archive_recognition_jobs(status, retry_after, lease_until);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS archive_visual_fts USING fts5(
+    recognized_text, description, content='archive_descriptions', content_rowid='media_id'
+);
+CREATE TRIGGER IF NOT EXISTS archive_visual_insert AFTER INSERT ON archive_descriptions BEGIN
+    INSERT INTO archive_visual_fts(rowid, recognized_text, description)
+    VALUES (new.media_id, new.recognized_text, new.description);
+END;
+CREATE TRIGGER IF NOT EXISTS archive_visual_delete AFTER DELETE ON archive_descriptions BEGIN
+    INSERT INTO archive_visual_fts(archive_visual_fts,rowid,recognized_text,description)
+    VALUES ('delete',old.media_id,old.recognized_text,old.description);
+END;
+CREATE TRIGGER IF NOT EXISTS archive_visual_update AFTER UPDATE ON archive_descriptions BEGIN
+    INSERT INTO archive_visual_fts(archive_visual_fts,rowid,recognized_text,description)
+    VALUES ('delete',old.media_id,old.recognized_text,old.description);
+    INSERT INTO archive_visual_fts(rowid, recognized_text, description)
+    VALUES (new.media_id, new.recognized_text, new.description);
+END;
 """
 
 PERMITTED = """
@@ -60,7 +78,11 @@ def initialize_recognition(path=DATABASE):
     initialize_privacy(path)
 
     with closing(connect(path)) as db:
-        db.executescript(SCHEMA)
+        with db:
+            db.executescript("BEGIN IMMEDIATE;\n" + SCHEMA)
+            if not db.execute("PRAGMA user_version").fetchone()[0]:
+                db.execute("INSERT INTO archive_visual_fts(archive_visual_fts) VALUES('rebuild')")
+                db.execute("PRAGMA user_version=1")
 
 
 def enqueue(chat_id, path=DATABASE):

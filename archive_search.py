@@ -18,7 +18,7 @@ STOP_WORDS = {
     "раньше", "тогда", "этого",
     "этот", "были", "было",
     "наши", "нашего", "нашем",
-    "чате", "группе", "истории"
+    "чате", "группе", "истории", "что", "про", "как", "обсуждали", "говорили"
 }
 
 
@@ -139,8 +139,31 @@ def search(chat_id, requester_id, query,
             LIMIT ?
         """, args).fetchall()
 
+        if db.execute("SELECT 1 FROM sqlite_master WHERE name='archive_visual_fts'").fetchone():
+            clauses[0] = "archive_visual_fts MATCH ?"
+            images = db.execute(f"""
+                SELECT m.message_id, m.timestamp, m.sender_name,
+                       trim(coalesce(d.recognized_text,'') || ' ' || coalesce(d.description,'')) AS text,
+                       m.reply_to, m.origin, bm25(archive_visual_fts) AS rank
+                FROM archive_visual_fts
+                JOIN archive_descriptions d ON d.media_id=archive_visual_fts.rowid
+                JOIN archive_media a ON a.media_id=d.media_id
+                JOIN archive_messages m ON m.row_id=a.message_row
+                WHERE d.status='done' AND {" AND ".join(clauses)}
+                ORDER BY rank, m.timestamp DESC LIMIT ?
+            """, args).fetchall()
+        else:
+            images = []
+        # Alternate independent indexes, whose BM25 scales are unrelated.
+        hits = {}
+        for i in range(max(len(rows), len(images))):
+            for source, media in ((rows, False), (images, True)):
+                if i < len(source):
+                    hit = source[i]
+                    hits.setdefault(hit["message_id"], (hit, media))
         return [
             {
+                "media": media,
                 "message_id": row["message_id"],
                 "timestamp": row["timestamp"],
                 "sender_name": row["sender_name"],
@@ -148,5 +171,5 @@ def search(chat_id, requester_id, query,
                 "reply_to": row["reply_to"],
                 "origin": row["origin"]
             }
-            for row in rows
+            for row, media in list(hits.values())[:limit]
         ]

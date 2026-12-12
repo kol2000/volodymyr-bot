@@ -123,10 +123,14 @@ def connect(path=DATABASE):
         mode=0o700
     )
 
-    fd = os.open(
-        path, os.O_CREAT | os.O_RDWR, 0o600
-    )
-    os.close(fd)
+    # Closing another fd for an existing SQLite file drops process-wide
+    # POSIX locks, allowing another process to unlink the active WAL.
+    try:
+        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600)
+    except FileExistsError:
+        pass
+    else:
+        os.close(fd)
 
     db = sqlite3.connect(path, timeout=30)
 

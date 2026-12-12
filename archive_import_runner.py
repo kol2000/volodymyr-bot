@@ -119,11 +119,14 @@ def import_row(db, chat_id, row, root, archive):
     inserted = cursor.rowcount == 1
 
     message_row = db.execute("""
-        SELECT row_id FROM archive_messages
+        SELECT row_id, origin, sender_id FROM archive_messages
         WHERE chat_id=? AND message_id=?
     """, (
         chat_id, msg["message_id"]
-    )).fetchone()[0]
+    )).fetchone()
+    if message_row[1:] != ("telegram_export", sender):
+        return Counter(existing=1)
+    message_row = message_row[0]
 
     stats = Counter()
 
@@ -353,6 +356,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
 
     parser.add_argument("export")
+    parser.add_argument("--expected-chat", type=int)
     parser.add_argument(
         "--apply",
         action="store_true"
@@ -360,8 +364,11 @@ if __name__ == "__main__":
 
     args = parser.parse_args()
 
+    chat_id = bound_chat()
+    if args.expected_chat is not None and chat_id != args.expected_chat:
+        raise ValueError("Bound group changed")
     run_import(
         args.export,
-        bound_chat(),
+        chat_id,
         apply=args.apply
     )

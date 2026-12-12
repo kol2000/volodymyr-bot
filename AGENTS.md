@@ -1,5 +1,14 @@
 # AGENTS.md — правила продолжения разработки
 
+Архив Telegram (12.12). BUBUS_MEDIA_ARCHIVE=0 отключает модуль. В остальном
+разрешения раздельные и изначально выключены. Не коммитить state/, экспорт, БД,
+логи и содержимое переписки. Запуск из корня проекта, импорт через
+state/archive-venv/bin/python (ijson 3.6.0), экспорт state/media_archive/import/<каталог>/result.json.
+Не запускать --apply вручную для проверки. archive_runtime сверяет разрешения и
+метаданные файла раз в минуту. Распознавание требует Pillow, ffmpeg, Tesseract и Gemma.
+Тесты на ВМ: PYTHONPATH=tests python3 -B -m unittest test_archive_recall test_archive_runtime.
+После синхронизации: sudo systemctl restart volodymyr-bot.
+
 soccer365_football.identity участвует в хешах неизменяемого forecast journal.
 Не добавлять туда live-алиасы: для объединения трансляций есть live_identity.
 После правок названий проверять select() всего реального архива без записи;

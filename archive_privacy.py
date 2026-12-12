@@ -108,6 +108,7 @@ def set_permission(chat_id, user_id, scope, allowed,
                 DO UPDATE SET
                     allowed=excluded.allowed,
                     updated_at=excluded.updated_at
+                WHERE allowed != excluded.allowed
             """, (
                 chat_id, user_id, int(allowed), now
             ))
@@ -149,6 +150,8 @@ def action(command, chat_id, user_id, path=DATABASE):
         f"Новые сообщения: {live}.\n"
         f"Исторические сообщения: {history}.\n\n"
         "Разрешения относятся только к вашим данным. "
+        "Поиск по разрешённым записям доступен участникам с включённой историей. "
+        "Цитаты видны всей группе. "
         "Обработка выполняется локально.\n"
         "Отключение разрешения не удаляет ранее "
         "сохранённые данные автоматически."

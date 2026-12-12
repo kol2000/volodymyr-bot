@@ -656,7 +656,7 @@ class Bot:
 
         import os
         self.archive_enabled = os.environ.get(
-            'BUBUS_MEDIA_ARCHIVE', '0'
+            'BUBUS_MEDIA_ARCHIVE', '1'
         ).strip().lower() in ('1', 'true', 'yes', 'on')
 
         self.archive_root = (
@@ -931,7 +931,9 @@ class Bot:
         if not message:
             return
 
-        if self.archive_enabled:
+        from archive_runtime import ASK
+        archive_question = ASK.match(message.get('text') or '')
+        if self.archive_enabled and not archive_question:
             try:
                 from archive_live import capture as archive_capture
                 archive_capture(
@@ -984,7 +986,7 @@ class Bot:
             return
         from archive_privacy import COMMANDS as ARCHIVE_COMMANDS
 
-        if command in ARCHIVE_COMMANDS:
+        if command in ARCHIVE_COMMANDS or command in ('/archive_find', '/archive_ask') or archive_question:
             if (
                 private
                 or chat_id != self.store.get('chat_id')
@@ -1004,6 +1006,15 @@ class Bot:
                 return
 
             try:
+                if command in ('/archive_find', '/archive_ask') or archive_question:
+                    query = archive_question[1] if archive_question else text[len(text.split()[0]):].strip()
+                    try:
+                        self.archive_runtime.requests.put_nowait((
+                            chat_id, user_id, query, message['message_id'], command != '/archive_find'
+                        ))
+                    except queue.Full:
+                        self.notify(chat_id, 'Поиск занят. Попробуй чуть позже.', message['message_id'])
+                    return
                 from archive_privacy import action as archive_action
 
                 response = archive_action(
@@ -2210,13 +2221,15 @@ class Bot:
         self.username = identity['username']
         if self.telegram.call('getWebhookInfo').get('url'):
             raise APIError('У этого токена уже настроен webhook; нужен отдельный бот')
-        self.telegram.call('setMyCommands', commands=[{'command': cmd[1:], 'description': desc} for cmd, desc in COMMANDS])
+        from archive_runtime import MENU, Runtime
+        menu = COMMANDS + (MENU if self.archive_enabled else [])
+        self.telegram.call('setMyCommands', commands=[{'command': cmd[1:], 'description': desc} for cmd, desc in menu])
         if self.archive_enabled:
             try:
-                from archive_privacy import initialize_privacy
                 from archive_download import worker as archive_worker
 
-                initialize_privacy(self.archive_database)
+                self.archive_runtime = Runtime(self)
+                self.archive_runtime.start()
 
                 threading.Thread(
                     target=archive_worker,

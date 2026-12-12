@@ -3,6 +3,7 @@
 import base64
 import io
 import json
+import subprocess
 import urllib.request
 
 from pathlib import Path
@@ -37,6 +38,15 @@ def prepare(path, archive):
 
     if not data or len(data) > MAX_FILE_SIZE:
         raise ValueError("Invalid image size")
+
+    if data.startswith(b"\x1aE\xdf\xa3") or data[4:8] == b"ftyp":
+        # Decode a single frame from a pipe; never follow embedded URLs.
+        data = subprocess.run([
+            "ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "pipe",
+            "-f", "matroska" if data.startswith(b"\x1aE\xdf\xa3") else "mov",
+            "-i", "pipe:0", "-frames:v", "1", "-vf", "scale=640:640:force_original_aspect_ratio=decrease",
+            "-f", "image2pipe", "-vcodec", "png", "pipe:1"
+        ], input=data, capture_output=True, timeout=12, check=True).stdout
 
     ocr_image = jpeg(data)
 
