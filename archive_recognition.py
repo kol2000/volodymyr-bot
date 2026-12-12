@@ -95,7 +95,20 @@ def enqueue(chat_id, path=DATABASE):
             return cursor.rowcount
 
 
-def claim(chat_id, path=DATABASE, now=None):
+def claim(chat_id, path=DATABASE, now=None,
+          media_types=None):
+    media_types = tuple(
+        SUPPORTED if media_types is None else media_types
+    )
+
+    if not media_types:
+        return None
+
+    if any(kind not in SUPPORTED for kind in media_types):
+        raise ValueError("Unsupported media type")
+
+    marks = ",".join("?" for _ in media_types)
+
     now = int(time.time() if now is None else now)
 
     with closing(connect(path)) as db:
@@ -128,6 +141,7 @@ def claim(chat_id, path=DATABASE, now=None):
                 WHERE m.chat_id = ?
                   AND a.availability = 'available'
                   AND ({PERMITTED})
+                  AND a.media_type IN ({marks})
                   AND j.attempts < ?
                   AND (
                       (j.status='pending'
@@ -142,7 +156,7 @@ def claim(chat_id, path=DATABASE, now=None):
                     m.timestamp DESC,
                     j.media_id DESC
                 LIMIT 1
-            """, (chat_id, MAX_ATTEMPTS, now, now)).fetchone()
+            """, (chat_id, *media_types, MAX_ATTEMPTS, now, now)).fetchone()
 
             if not row:
                 return None
@@ -261,3 +275,34 @@ def fail(job, error, path=DATABASE):
             ))
 
             return cursor.rowcount == 1
+
+
+def authorized(job, path=DATABASE):
+    """Check current permission and recognition lease."""
+
+    with closing(connect(path)) as db:
+
+        row = db.execute(f"""
+            SELECT 1
+            FROM archive_recognition_jobs j
+            JOIN archive_media a
+              ON a.media_id = j.media_id
+            JOIN archive_messages m
+              ON m.row_id = a.message_row
+            WHERE j.media_id = ?
+              AND j.lease_token = ?
+              AND j.status = 'processing'
+              AND j.lease_until > ?
+              AND m.chat_id = ?
+              AND a.relative_path = ?
+              AND a.availability = 'available'
+              AND ({PERMITTED})
+        """, (
+            job["media_id"],
+            job["token"],
+            int(time.time()),
+            job["chat_id"],
+            job["relative_path"]
+        )).fetchone()
+
+        return row is not None
