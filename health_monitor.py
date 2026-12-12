@@ -207,7 +207,7 @@ def sources_and_coverage():
     import kulichki_football as fnk
     import soccer365_football as soccer
     from soccer365_cache import cached
-    from soccer365_cooldown import detail
+    from soccer365_cooldown import detail,enabled
     from sports_calendar import DatedCalendar
     from forecast_service import JOURNAL,read_observation
     today=datetime.now(MOSCOW).date()
@@ -231,15 +231,17 @@ def sources_and_coverage():
         out['Sports.ru']=result('warn',type(error).__name__)
     out['Сеть/VPN']=result('ok' if reachable==2 else 'warn',f'HTTP-доступ к источникам {reachable}/2 (ФНК и Sports.ru)')
     # Diagnostics never initiate Soccer365 traffic or convert an expired pause into success.
-    pause=detail()
+    active=enabled()
+    pause=detail() if active else ''
     out['Soccer365']=result('warn' if pause else 'unknown',
         pause.removeprefix('Soccer365 ') or 'Нет свежего календаря в кэше')
     try:
-        html=cached(soccer.BASE+'/online/&date='+today.isoformat())
+        if not active:out['Soccer365']=result('unknown','Резерв отключён в панели')
+        html=cached(soccer.BASE+'/online/&date='+today.isoformat()) if active else None
         rows=soccer.listing(html,include_regions=True) if html else []
         if rows and not pause:
             out['Soccer365']=result('ok',f'В кэше матчей — {len(rows)}')
-        if not rows:
+        if matches or not rows:
             from sports_identity import competition_key
             labels=dict(epl='Чемпионат Англии',seriea='Чемпионат Италии',laliga='Чемпионат Испании',
                         bundesliga='Чемпионат Германии',ligue1='Чемпионат Франции',rpl='Премьер-лига России')
@@ -332,6 +334,10 @@ def backup_health():
 def incident_step(previous,checks,now):
     updated={};notices=[]
     for name,value in checks.items():
+        if name=='Soccer365' and (value['status']=='unknown' or all(
+                checks.get(k,{}).get('status')=='ok' for k in (
+                    'ФНК','Sports.ru','Полнота прогнозов','Свежесть трансляций','Результаты прогнозов'))):
+            continue
         old=previous.get(name,{})
         bad=value['status'] in ('warn','error')
         count=old.get('count',0)+(value['checked']>old.get('observed',0)) if bad else 0

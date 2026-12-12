@@ -67,14 +67,68 @@ class CacheTests(unittest.TestCase):
         self.assertEqual(board.prediction_matches(DAY,'team'),['fixture'])
         request.assert_not_called()
 
+    def test_passive_live_then_failure(self):
+        primary=SimpleNamespace(day=lambda d:([],NOW))
+        request=Mock(return_value=ONLINE)
+        board=s.SupplementedScoreboard(primary=primary,clock=lambda:NOW,fetcher=request)
+        board.day(DAY,calendar_ok=True)
+        request.assert_not_called()
+        with patch.object(s,'listing',return_value=[]):
+            board.day(DAY,calendar_ok=False)
+        request.assert_called_once()
+
+    def test_only_missing_fixture_triggers_fallback(self):
+        from dataclasses import replace
+        m=replace(s.broadcast(match_html(ROWS[0]),ROWS[0]),competition='Чемпионат Англии')
+        primary=SimpleNamespace(day=lambda d:([m],NOW))
+        request=Mock(return_value=ONLINE)
+        board=s.SupplementedScoreboard(primary=primary,clock=lambda:NOW,fetcher=request)
+        board.day(DAY,calendar_ok=True,gaps=[m])
+        request.assert_not_called()
+        board.day(DAY,calendar_ok=True,gaps=[replace(m,home='Другой клуб')])
+        request.assert_called_once_with(s.BASE+'/online/')
+
+    def test_disabled_blocks_cached_and_new_requests(self):
+        from panel_settings import SettingsDB
+        path=gate.FILE.with_name('bot.sqlite3')
+        with sqlite3.connect(path) as db:
+            db.execute('CREATE TABLE settings(key TEXT PRIMARY KEY,value TEXT)')
+        panel=SettingsDB(path)
+        key='livefootball:soccer365:enabled'
+        self.assertTrue(panel.read()['settings'][key])
+        with patch.object(s,'_download',return_value=ONLINE) as download:
+            s.fetch(self.url)
+            panel.save({key:False},panel.read()['revision'])
+            self.assertIsNone(cache.cached(self.url))
+            for url in (self.url,s.BASE+'/games/123/'):
+                with self.assertRaisesRegex(FootballError,'disabled'):s.fetch(url)
+            download.assert_called_once()
+            panel.save({key:True},panel.read()['revision'])
+            self.assertTrue(gate.enabled())
+
+    def test_passive_alerts(self):
+        import health_monitor as h
+        checks={k:h.result('ok','') for k in ('ФНК','Sports.ru','Полнота прогнозов','Свежесть трансляций','Результаты прогнозов')}
+        checks['Soccer365']=h.result('warn','капча')
+        previous={'Soccer365':dict(count=2)}
+        self.assertFalse(h.incident_step(previous,checks,time.time())[1])
+        checks['Полнота прогнозов']=h.result('warn','пропуск')
+        self.assertTrue(h.incident_step(previous,checks,time.time())[1])
+
     def test_calendar_complete_or_missing(self):
         import forecast_cycle as cycle
         from dataclasses import replace
-        m=replace(s.broadcast(match_html(ROWS[0]),ROWS[0]),id='fnk:1')
+        m=replace(s.broadcast(match_html(ROWS[0]),ROWS[0]),id='fnk:1',
+                  competition='Чемпионат Англии',kickoff=NOW+3600)
         with patch('kulichki_football.KulichkiScoreboard.prediction_matches',return_value=[m]), patch(
                 'forecast_reserve.calendar',return_value=[m]) as cal,patch.object(s,'fetch',return_value=ONLINE) as request:
             self.assertEqual(len(cycle.calendar_rows(DAY)),1)
             request.assert_not_called()
+            cal.return_value=[m,replace(m,home='Another club',kickoff=NOW-86400)]
+            self.assertEqual(len(cycle.calendar_rows(DAY)),1)
+            request.assert_not_called()
             cal.return_value=[m,replace(m,home='Another club')]
-            self.assertGreater(len(cycle.calendar_rows(DAY)),1)
+            with patch('forecast_cycle.time.time',return_value=NOW),patch(
+                    'forecast_reserve.verified_upcoming',side_effect=FootballError('missing')):
+                self.assertGreater(len(cycle.calendar_rows(DAY)),1)
             request.assert_called_once()

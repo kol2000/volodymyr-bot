@@ -51,7 +51,7 @@ def fetch_result(record):
     failure = None
     lookups = (primary_result, reserve_lookup)
     if record['kind']=='european_league' and record['match_id'].startswith('s365:'):
-        lookups = (reserve_lookup, primary_result)
+        lookups = (reserve_lookup,)
     if record['match_id'].startswith('sports:'):
         lookups=(reserve_lookup,)
     for lookup in lookups:
@@ -66,7 +66,10 @@ def fetch_result(record):
     if record['kind'] != 'european_league':
         raise failure or FootballError('no_final')
     from espn_finals import final
-    return final(record)
+    try:return final(record)
+    except (FootballError,OSError,ValueError):
+        if not record['match_id'].startswith('s365:'):raise
+        return primary_result(record)
 
 
 def reserve_lookup(record):
@@ -127,8 +130,10 @@ def calendar_rows(day, known=()):
                          competition=verified.competition,url=verified.url,verified_match=verified))
         covered.add((pair,m.kickoff))
         selected.add(pair)
-    if not html and fixtures and all((key(m.home,m.away,m.competition),m.kickoff) in covered
-                                    for m in fixtures):
+    if (fixtures or rows) and all((key(m.home,m.away,m.competition),m.kickoff) in covered
+                                for m in fixtures if competition_key(m.competition) in V8_NAMES
+                                and m.kickoff>time.time()+300
+                                and datetime.fromtimestamp(m.kickoff,MOSCOW).date()==day):
         return rows
     try:extra=soccer.listing(html or soccer.fetch(url),include_regions=True)
     except FootballError:

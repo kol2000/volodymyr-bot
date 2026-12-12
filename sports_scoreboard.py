@@ -84,8 +84,12 @@ class SportsScoreboard:
                            and 0 <= now-m.kickoff < 6*3600
                            and datetime.fromtimestamp(m.kickoff,MOSCOW).date()==day
                            and not excluded_competition(m.competition)]
+                gaps = [m for m in calendar if m.url in self.failures
+                        and 0 <= now-m.kickoff < 6*3600
+                        and datetime.fromtimestamp(m.kickoff,MOSCOW).date()==day
+                        and not excluded_competition(m.competition)]
                 primary, checked = self.primary.day(day, sports=covered,
-                    calendar_ok=bool(calendar) and not self.failures)
+                    calendar_ok=not errors, gaps=gaps)
             else:
                 primary, checked = self.primary.day(day)
 

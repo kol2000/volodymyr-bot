@@ -42,6 +42,7 @@ def read(db, url):
 
 
 def cached(url):
+    if not gate.enabled():return None
     try:
         if path().exists():
             with closing(sqlite3.connect(path().as_uri()+'?mode=ro', uri=True)) as db:
@@ -63,6 +64,7 @@ def upstream():
 
 
 def get(url, download, lifetime):
+    if not gate.enabled():raise FootballError('soccer365_disabled')
     try:
         with connection() as db:
             page = read(db, url)

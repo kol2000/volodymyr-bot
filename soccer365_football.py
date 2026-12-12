@@ -240,8 +240,18 @@ class SupplementedScoreboard:
   if hasattr(self.primary,'prediction_matches'):
    try:
     primary=self.primary.prediction_matches(day,query)
-    if primary and query:return primary
+    if primary:return primary
    except FootballError as error:errors.append(str(error))
+  if self.fetch is fetch:
+   from forecast_reserve import calendar,verified_upcoming
+   try:
+    candidates=select_matches(calendar(day),query)
+    verified=[]
+    for candidate in candidates:
+     try:verified.append(verified_upcoming(candidate,day,self.clock()))
+     except (FootballError,OSError,ValueError,TypeError,KeyError,IndexError):continue
+    if verified:return verified
+   except (FootballError,OSError,ValueError):pass
   try:rows=listing(self.fetch(url), include_regions=True)
   except FootballError as error:rows=[];errors.append(str(error))
   candidates=[r for r in rows if select_matches([Match(r['id'],r['competition'],r['home'],r['away'],0,'scheduled','',None,None,r['url'])],query)]
@@ -254,20 +264,24 @@ class SupplementedScoreboard:
   if not matches and errors:raise FootballError('; '.join(sorted(set(errors))))
   return matches
 
- def day(self,day, *, sports=(), calendar_ok=False):
+ def day(self,day, *, sports=(), calendar_ok=None, gaps=()):
   with self.lock:
    now=self.clock();errors=[]
    self.primary.follow_updates=self.follow_updates
    try:main,checked=self.primary.day(day)
    except FootballError as error:main=[];checked=now;errors.append(str(error))
+   from soccer365_cooldown import enabled
+   from sports_identity import same_match
+   retained=[m for m in self.matches.values() if m.status in ACTIVE and
+             0<=now-m.kickoff<6*3600 and datetime.fromtimestamp(m.kickoff,MOSCOW).date()==day]
+   missing=[m for m in [*gaps,*retained] if not any(same_match(m,x) for x in [*main,*sports])]
+   if not enabled() or (calendar_ok is not None and not missing and (calendar_ok or main) and (not errors or sports)):
+    self.list_at=0;self.selected=[];self.last_error='; '.join(errors)
+    if errors and not main and not sports:raise FootballError(self.last_error)
+    return main,checked
    try:
     if now-self.list_at>=300 or not self.list_at or getattr(self,'list_day',day)!=day:
-     if calendar_ok and not errors and (main or sports) and self.fetch is fetch:
-      from soccer365_cache import cached
-      page=cached(BASE+'/online/&date='+day.isoformat())
-      if page:self.selected=listing(page)
-      else:self.selected=[]
-     else:self.selected=listing(self.fetch(BASE+'/online/'))
+     self.selected=listing(self.fetch(BASE+'/online/'))
      self.list_at=now;self.list_day=day
    except FootballError as error:errors.append(str(error))
    selected={r['id']:r for r in self.selected}
@@ -280,6 +294,8 @@ class SupplementedScoreboard:
                      or 0<=now-m.kickoff<6*3600]
    # FNK is preferred, except a previously announced supplemental match keeps its identity.
    wanted=[r for r in selected.values() if r['id'] in seen or not any(same(m,r) for m in known)]
+   if missing and calendar_ok is not None:
+    wanted=[r for r in wanted if any(same(m,r) for m in missing)]
    if sports:
     from sports_identity import competition_key
     wanted=[r for r in wanted if not any(same(m,r) and competition_key(m.competition)

@@ -12,7 +12,20 @@ def pause():
  if time.time()>=data['until']:return None
  return dict(until=data['until'],reason='captcha_required' if data.get('reason')=='captcha_required' else 'retry_after')
 
+def enabled():
+ import sqlite3
+ from contextlib import closing
+ path=FILE.with_name('bot.sqlite3')
+ if not path.exists():return True
+ try:
+  with closing(sqlite3.connect(path.resolve().as_uri()+'?mode=ro',uri=True,timeout=1)) as db:
+   row=db.execute('SELECT value FROM settings WHERE key=?',('livefootball:soccer365:enabled',)).fetchone()
+  return row is None or json.loads(row[0]) is True
+ except (sqlite3.Error,ValueError,TypeError):
+  return False
+
 def check():
+ if not enabled():raise FootballError('soccer365_disabled')
  data=pause()
  if data:raise FootballError('soccer365_'+data['reason']+'_cooldown')
 
@@ -51,6 +64,6 @@ def remember(headers):
 if __name__=='__main__':
  import sys
  if sys.argv[1:]!=['--ready']:raise SystemExit('Use --ready')
- message=detail()
- if message:print(message)
- raise SystemExit(1 if message else 0)
+ # ExecCondition for the Soccer365-only shadow batch. The main cycle uses check().
+ print('Soccer365: passive reserve, skipping scheduled standalone scan')
+ raise SystemExit(1)

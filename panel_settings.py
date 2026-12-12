@@ -15,7 +15,7 @@ DEFAULT_TRIGGERS = ['бубуська','володька','рахиня','укр
 DEFAULTS = {'currencies':DEFAULT_CURRENCIES,'trigger_words':DEFAULT_TRIGGERS,'reply_tone':'ironic','respond_questions':True,
             'automatic':False,'activity_probability':0.03,'adaptive':True,
             'greetings_enabled':True,'rules':'','livefootball:enabled':False,
-            'livefootball:videos:enabled':True}
+            'livefootball:videos:enabled':True,'livefootball:soccer365:enabled':True}
 
 
 def validate(values):
