@@ -51,7 +51,8 @@ def page_url(value):
         u = urlsplit(value)
         return u.scheme == 'https' and u.netloc == 't.me' and u.path in {
             '/s/' + channel for channel in CHANNELS} and (
-                not u.query or re.fullmatch(r'before=[1-9]\d{0,11}', u.query)) and not u.fragment
+                not u.query or re.fullmatch(r'before=[1-9]\d{0,11}', u.query)
+                or (u.path=='/s/idmanvideo' and re.fullmatch(r'after=[1-9]\d{0,11}',u.query))) and not u.fragment
     except ValueError:
         return False
 
@@ -188,6 +189,35 @@ class PublicClips:
         self.history_at, self.history_cached, self.history_errors = None, [], {}
         self.unavailable = []
         self.history_unavailable = []
+        self.forward_at = None
+        self.forward_clips = []
+        self.forward_skipped = []
+
+    def idman_updates(self, clips):
+        """One shared forward page for recent goals, including the last edited video."""
+        now = self.clock()
+        if self.forward_at is None or now-self.forward_at >= 45:
+            ids = [c.post_id for c in clips if c.channel=='idmanvideo']
+            if not ids or max(ids)<2:
+                return clips
+            cursor = max(ids)-1
+            self.forward_at = now
+            self.forward_clips, self.forward_skipped = [], []
+            skipped = []
+            try:
+                page = self.fetch(f'https://t.me/s/idmanvideo?after={cursor}')
+                fresh = parse_channel(page, 'idmanvideo', skipped=skipped)
+                self.forward_clips = [c for c in fresh if c.post_id>cursor]
+                self.forward_skipped = [(c,r) for c,r in skipped if c.post_id>cursor and r=='public_media_too_big']
+                if any(c.post_id>cursor+1 for c in self.forward_clips):
+                    LOG.info('Idman forward page found newer video after %s',cursor+1)
+            except (VideoError,FootballError,ValueError,RecursionError) as exc:
+                LOG.debug('Idman forward page unavailable: %s',type(exc).__name__)
+        self.unavailable=list({c.link:(c,r) for c,r in [*self.forward_skipped,*self.unavailable]}.values())
+        # A cached forward page must never overwrite a later edit on the main feed.
+        ordered = ([*clips,*self.forward_clips] if self.forward_at==now
+                   else [*self.forward_clips,*clips])
+        return list({c.link:c for c in ordered}.values())
 
     def history(self, pages=4):
         """Bounded final sweep, including pages with no native video posts."""
@@ -1129,9 +1159,14 @@ class GoalVideos:
                      for row,job in current)
         if (sweep or recovery) and hasattr(self.source, 'history'):
             history = self.source.history()
-            clips = list({c.link:c for c in [*clips,*history]}.values())
+            clips = list({c.link:c for c in [*history,*clips]}.values())
             for row in sweep:
                 self.diagnose(row, 'waiting', final=not self.source.errors)
+        if hasattr(self.source,'idman_updates') and any(
+                30 <= now-row[3] <= 1800 and not domestic_broadcast(job.get('competition',''))
+                and not any(matches_goal(c,job,now) for c in clips)
+                for row,job in current):
+            clips=self.source.idman_updates(clips)
         self.store.set(KEY + 'checked', now)
         self.store.set(KEY + 'error', '; '.join(f'{c}:{e}' for c, e in self.source.errors.items()))
         with self.store.db() as db:

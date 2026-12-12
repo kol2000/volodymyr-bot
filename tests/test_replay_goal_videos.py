@@ -98,7 +98,9 @@ class ReplayTests(unittest.TestCase):
         self.assertEqual(len(calls), 2)
         self.assertTrue(calls[-1].endswith('?before=20'))
         self.assertTrue(page_url(calls[-1]))
-        for query in ['before=0', 'before=-1', 'before=1&url=evil', 'after=1', 'before=1#fragment']:
+        self.assertTrue(page_url('https://t.me/s/idmanvideo?after=8363'))
+        self.assertFalse(page_url('https://t.me/s/matchpremier?after=8363'))
+        for query in ['before=0', 'before=-1', 'before=1&url=evil', 'after=0','after=1&url=evil', 'before=1#fragment']:
             self.assertFalse(page_url('https://t.me/s/idmanvideo?' + query))
 
     def test_replay_downloads_match_but_never_calls_telegram_or_writes_jobs(self):

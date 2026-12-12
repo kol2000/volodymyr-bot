@@ -5,6 +5,8 @@ from pathlib import Path
 import socket
 import subprocess
 import urllib.request
+import urllib.error
+import time
 
 HOST='rplstat.ru'
 GATEWAY='192.168.1.1'
@@ -23,6 +25,20 @@ def run(*args):
 def owned(row):
  return row.get('gateway')==GATEWAY and row.get('dev')==DEVICE
 
+def probe(request):
+ for delay in (2,6,None):
+  try:
+   with urllib.request.urlopen(request,timeout=12) as response:
+    if response.status!=200 or response.url!='https://'+HOST+'/kalendar/':raise RuntimeError('Invalid RPL response')
+    body=response.read(2000001)
+    if len(body)>2000000 or b'<html' not in body.lower():raise RuntimeError('Invalid RPL page')
+    return
+  except (TimeoutError,ConnectionError,urllib.error.URLError) as exc:
+   cause=getattr(exc,'reason',exc)
+   if delay is None or not isinstance(cause,(TimeoutError,ConnectionError)):raise
+   print('Transient RPL connection failure, retry in',delay,'seconds',flush=True)
+   time.sleep(delay)
+
 def apply():
  values=addresses();added=[]
  old=json.loads(STATE.read_text()) if STATE.exists() else []
@@ -33,10 +49,7 @@ def apply():
    if not rows:
     run('route','add',ip+'/32','via',GATEWAY,'dev',DEVICE);added.append(ip)
   request=urllib.request.Request('https://'+HOST+'/kalendar/',headers={'User-Agent':'Mozilla/5.0 Bubus-RPL/1.0'})
-  with urllib.request.urlopen(request,timeout=12) as response:
-   if response.status!=200 or response.url!='https://'+HOST+'/kalendar/':raise RuntimeError('Invalid RPL response')
-   body=response.read(2000001)
-   if len(body)>2000000 or b'<html' not in body.lower():raise RuntimeError('Invalid RPL page')
+  probe(request)
  except Exception:
   for ip in added:run('route','del',ip+'/32','via',GATEWAY,'dev',DEVICE)
   raise

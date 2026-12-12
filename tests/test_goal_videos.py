@@ -40,6 +40,28 @@ def quoted_post(row):
 
 
 class ParserTests(unittest.TestCase):
+    def test_idman_forward_page_raphinha_and_quoted_previous_score(self):
+        calls=[]
+        stamp=datetime.fromtimestamp(START+1800,timezone.utc).isoformat()
+        def fetch(url):
+            calls.append(url)
+            return quoted_post(dict(id=8364,caption="Malaqa 0:3 Barselona Rafinya (p), 45+3'",
+                                    quotes=["Malaqa 0:2 Barselona"],timestamp=stamp))
+        source=PublicClips(fetch,lambda:START+1900)
+        old=Clip('idmanvideo',8363,START+900,'Malaqa 0:2 Barselona',MEDIA)
+        clips=source.idman_updates([old])
+        self.assertEqual(len(source.idman_updates(clips)),2)
+        self.assertEqual(calls,['https://t.me/s/idmanvideo?after=8362'])
+        job=dict(home='Малага',away='Барселона',kickoff=START,created=START+1740,
+                 goal=dict(player='Рафинья',score=[0,3],minute='45+4′',kind='penalty-goal'))
+        self.assertEqual([c.post_id for c in clips if matches_goal(c,job,START+1900)],[8364])
+
+    def test_forward_failure_preserves_main_page(self):
+        def fail(url):raise VideoError('offline')
+        source=PublicClips(fail,lambda:START)
+        old=Clip('idmanvideo',8363,START,'goal',MEDIA)
+        self.assertEqual(source.idman_updates([old]),[old])
+
     def test_final_history_paginates_nonvideo_pages_and_caches_bounded_scan(self):
         calls=[]
         def fetch(url):
