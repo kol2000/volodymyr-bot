@@ -33,6 +33,15 @@ class Backup(unittest.TestCase):
         self.board = SportsScoreboard(self.store, self.primary, lambda:self.now,
                                       lambda:[self.s], self.fetch)
 
+    def test_bundesliga_short_live_name_not_journal_alias(self):
+        from soccer365_football import identity
+        day=replace(self.s,competition='Бундеслига Германия 2026/2027',
+                    home='Боруссия Менхенгладбах',away='Айнтрахт Франкфурт')
+        live=replace(day,competition='Бундеслига Германия',home='Боруссия М',away='Айнтрахт Ф')
+        self.assertTrue(same_match(day,live))
+        self.assertFalse(same_match(day,replace(live,home='Боруссия Д')))
+        self.assertNotEqual(identity(live.away),identity(day.away))
+
     def test_round_suffix_only(self):
         self.assertTrue(same_match(self.s, self.fnk))
         self.assertFalse(same_match(self.s, replace(self.fnk,competition='Чемпионат Англии, женщины')))
