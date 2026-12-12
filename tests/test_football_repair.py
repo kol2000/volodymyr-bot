@@ -29,6 +29,15 @@ class FootballRepair(unittest.TestCase):
         result = self.lookup()
         self.assertEqual((result.home_score,result.away_score,result.kickoff),(3,1,1796488500))
 
+    def test_live_correction_cannot_settle(self):
+        from dataclasses import replace
+        m=replace(self.lookup(),status='live')
+        self.event['status']['type']=dict(name='STATUS_SECOND_HALF',state='in',completed=False)
+        with self.assertRaises(FootballError):self.lookup()
+        self.assertTrue(espn_finals.confirms_correction(m,lambda *_:self.data))
+        for bad in (replace(m,away_score=2),replace(m,kickoff=m.kickoff+60),replace(m,status='finished')):
+            self.assertFalse(espn_finals.confirms_correction(bad,lambda *_:self.data))
+
     def test_nonfinal_duplicate_wrong_date(self):
         for change in (dict(date='2026-12-06T16:35Z'),dict(status={'type':dict(name='LIVE')})):
             self.data['events']=[dict(self.event,**change)]

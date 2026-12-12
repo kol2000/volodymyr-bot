@@ -97,6 +97,29 @@ class Backup(unittest.TestCase):
             rows,_ = self.board.day(self.day.date())
         self.assertEqual(rows[0].home_score,1)
 
+    def test_correction_requires_two_observations_and_espn(self):
+        self.primary.day.return_value=([],self.now)
+        self.store.set(PREFIX+'seen:1',{'sports:2':dict(status='live',score=[2,0],announced_score=[2,0])})
+        with patch('sports_scoreboard.parse_match',return_value=self.s),patch(
+                'espn_finals.confirms_correction',return_value=False) as confirm:
+            with self.assertRaises(FootballError):self.board.day(self.day.date())
+            confirm.assert_not_called()
+            self.now+=20
+            with self.assertRaises(FootballError):self.board.day(self.day.date())
+            confirm.return_value=True
+            self.now+=20
+            rows,_=self.board.day(self.day.date())
+            self.assertEqual(rows[0].home_score,1)
+
+    def test_consistent_saved_final_not_polled_again(self):
+        self.primary.day.return_value=([],self.now)
+        with patch('sports_scoreboard.parse_match',return_value=replace(self.s,status='finished')):
+            self.board.day(self.day.date())
+        self.store.set(PREFIX+'seen:1',{'sports:2':dict(status='finished',score=[1,0])})
+        rows,_=self.board.day(self.day.date())
+        self.assertEqual(rows[0].status,'finished')
+        self.fetch.assert_called_once()
+
     def test_default_and_opt_out(self):
         with patch.dict('os.environ',{},clear=True):
             self.assertIsInstance(Football(self.store).source,SportsScoreboard)

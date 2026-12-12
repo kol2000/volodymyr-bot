@@ -39,6 +39,7 @@ class SportsScoreboard:
         self.follow_updates = False
         self.last_error = ""
         self.failures = {}
+        self.corrections = {}
 
     def prediction_matches(self, day, query=""):
         return self.primary.prediction_matches(day, query)
@@ -199,6 +200,13 @@ class SportsScoreboard:
 
             original = candidates[0] if candidates else None
 
+            if original and original.status == 'finished' and original.source == 'Sports.ru':
+                saved = seen.get(original.id,{})
+                if saved.get('status')=='finished' and saved.get('score')==[original.home_score,original.away_score]:
+                    result[original.id]=original
+                    self.failures.pop(candidate.url,None)
+                    continue
+
             if original is not None:
                 if excluded_competition(original.competition):
                     continue
@@ -258,6 +266,20 @@ class SportsScoreboard:
                         self.clock()
                     )
 
+                if reason=='observed_score_regression' and previous.get('status') in ('live','break'):
+                    from espn_finals import confirms_correction
+                    score=(registered.home_score,registered.away_score)
+                    prior=self.corrections.get(registered.id)
+                    if not prior or prior[0]!=score or now-prior[1]>300:
+                        self.corrections[registered.id]=(score,now)
+                    elif now-prior[1]>=15 and confirms_correction(registered):
+                        mapped,reason=select_fallback(registered,registered,None,self.clock())
+                        if mapped:
+                            LOG.info("Sports.ru correction confirmed by ESPN: %s %s",registered.id,score)
+                    if not mapped:
+                        errors.append("sports_score_correction_pending")
+                if mapped:
+                    self.corrections.pop(registered.id,None)
                 if mapped is None:
                     LOG.info(
                         "Sports.ru skipped: %s %s",

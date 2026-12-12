@@ -63,6 +63,22 @@ def scoreboard(slug, day):
 
 
 def final(record, fetch=scoreboard):
+    return _verified_score(record, fetch, live=False)
+
+
+def confirms_correction(match, fetch=scoreboard):
+    """Only for a disputed score. Live observations never settle forecasts."""
+    record=dict(home=match.home,away=match.away,kickoff=match.kickoff,
+                competition=match.competition,match_id=match.id,kind='european_league')
+    try:
+        other=_verified_score(record,fetch,live=match.status in ('live','break'))
+    except (FootballError,OSError,ValueError):
+        return False
+    return (match.status in ('live','break','finished') and match.kickoff==other.kickoff
+            and (match.home_score,match.away_score)==(other.home_score,other.away_score))
+
+
+def _verified_score(record, fetch, *, live):
     league = LEAGUES.get(competition_key(record['competition']))
     if not league or record['kind'] != 'european_league':
         raise FootballError('espn_unsupported')
@@ -86,8 +102,14 @@ def final(record, fetch=scoreboard):
                 rows.append((event, sides))
         (event, sides), = rows
         status = event['status']['type']
-        if (status['name'] != 'STATUS_FULL_TIME' or status['state'] != 'post'
-                or status['completed'] is not True or not re.fullmatch(r'\d+', event['id'])):
+        if not re.fullmatch(r'\d+', event['id']):
+            raise FootballError('espn_bad_id')
+        if live:
+            if status['state']!='in' or status['completed'] is not False or status['name'] not in (
+                    'STATUS_FIRST_HALF','STATUS_HALFTIME','STATUS_SECOND_HALF'):
+                raise FootballError('espn_not_live')
+        elif (status['name'] != 'STATUS_FULL_TIME' or status['state'] != 'post'
+                or status['completed'] is not True):
             raise FootballError('espn_not_full_time')
         kick = datetime.fromisoformat(event['date'].replace('Z','+00:00'))
         if not kick.tzinfo or kick.astimezone(timezone.utc).strftime('%Y%m%d') != day:
@@ -98,6 +120,6 @@ def final(record, fetch=scoreboard):
     except (ValueError, KeyError, TypeError, IndexError, AttributeError) as exc:
         raise FootballError('espn_unverified') from exc
     return Match(record['match_id'], record['competition'], record['home'], record['away'],
-                 kick.timestamp(), 'finished', 'FT', *map(int, scores),
+                 kick.timestamp(), 'live' if live else 'finished', status['name'] if live else 'FT', *map(int, scores),
                  'https://www.espn.com/soccer/match/_/gameId/' + event['id'],
                  source='ESPN', checked=time.time())

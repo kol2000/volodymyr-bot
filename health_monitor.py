@@ -130,12 +130,20 @@ def live_coverage():
             return result('ok','Трансляции отключены')
         seen=setting('livefootball:seen:'+str(setting('chat_id',0)),{})
         error=setting('livefootball:error','')
+        registry=setting('livefootball:sports_registry',{})
     active=[r for r in seen.values() if r.get('status') in ('live','break')
             and 0 <= now-r.get('kickoff',0) < 8*3600]
     stale=sum(now-(r.get('checked') or 0)>900 for r in active)
     broken='sports_match_' in error or 'sports_inconsistent_' in error or 'sports_calendar_' in error
+    names=[]
+    for key,row in seen.items():
+        if row in active and now-(row.get('checked') or 0)>900:
+            m=registry.get(key,{}).get('match',{})
+            names.append(f"{m['home']} — {m['away']}" if m.get('home') and m.get('away') else key)
     return result('warn' if stale or broken else 'ok',
         f'Трансляций в игре: {len(active)}. Без свежих данных 15 минут: {stale}. '
+        + (', '.join(names)+'. ' if names else '')
+        + ('Сверяется исправление счёта. ' if 'sports_score_correction_pending' in error else '')
         + ('Сбой резервного источника Sports.ru.' if broken else ''))
 
 
