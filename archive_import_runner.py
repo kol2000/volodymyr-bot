@@ -1,6 +1,8 @@
 """Resumable, local Telegram history import."""
 
 import argparse
+import re
+from archive_privacy import initialize_privacy
 import json
 import sqlite3
 import time
@@ -67,6 +69,31 @@ def bound_chat():
 
 def import_row(db, chat_id, row, root, archive):
     msg = normalize_message(row)
+
+    sender = msg.get("sender_id")
+
+    if (
+        msg.get("message_type") != "message"
+        or not isinstance(sender, str)
+        or not re.fullmatch(r"user[1-9][0-9]{0,18}", sender)
+        or int(sender[4:]) > 9223372036854775807
+    ):
+        return Counter(skipped_identity=1)
+
+    if not db.in_transaction:
+        db.execute("BEGIN IMMEDIATE")
+
+    allowed = db.execute(
+        '''
+        SELECT allowed
+        FROM archive_history_permissions
+        WHERE chat_id=? AND user_id=?
+        ''',
+        (chat_id, int(sender[4:]))
+    ).fetchone()
+
+    if not allowed or allowed[0] != 1:
+        return Counter(skipped_permission=1)
 
     cursor = db.execute("""
         INSERT OR IGNORE INTO archive_messages
@@ -206,7 +233,7 @@ def run_import(
 
     try:
         if apply:
-            initialize(database)
+            initialize_privacy(database)
             db = connect(database)
 
             import_id = db.execute("""
@@ -249,7 +276,7 @@ def run_import(
                         WHERE import_id=?
                     """, (
                         stats["inserted"],
-                        stats["existing"],
+                        stats["existing"] + stats["skipped_permission"] + stats["skipped_identity"],
                         import_id
                     ))
 
@@ -262,7 +289,7 @@ def run_import(
                 print(
                     "PROCESSED:", stats["processed"],
                     "| INSERTED:", stats["inserted"],
-                    "| EXISTING:", stats["existing"],
+                    "| EXISTING:", stats["existing"] + stats["skipped_permission"] + stats["skipped_identity"],
                     "| MSG/SEC:",
                     round(stats["processed"] / max(elapsed, .001)),
                     flush=True
@@ -276,7 +303,7 @@ def run_import(
                 WHERE import_id=?
             """, (
                 stats["inserted"],
-                stats["existing"],
+                stats["existing"] + stats["skipped_permission"] + stats["skipped_identity"],
                 int(time.time()),
                 import_id
             ))
@@ -296,7 +323,7 @@ def run_import(
                     WHERE import_id=?
                 """, (
                     committed["inserted"],
-                    committed["existing"],
+                    committed["existing"] + committed["skipped_permission"] + committed["skipped_identity"],
                     int(time.time()),
                     import_id
                 ))

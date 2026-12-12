@@ -982,6 +982,55 @@ class Bot:
             self.store.set('next_auto', time.time() + self.random.uniform(3600, 10800))
         if not self.allowed(chat_id):
             return
+        from archive_privacy import COMMANDS as ARCHIVE_COMMANDS
+
+        if command in ARCHIVE_COMMANDS:
+            if (
+                private
+                or chat_id != self.store.get('chat_id')
+                or message['chat'].get('type') not in ('group', 'supergroup')
+                or type(user_id) is not int
+                or user_id <= 0
+                or message.get('sender_chat')
+            ):
+                return
+
+            if not self.archive_enabled:
+                self.notify(
+                    chat_id,
+                    'Долговременный архив пока не включён.',
+                    message['message_id']
+                )
+                return
+
+            try:
+                from archive_privacy import action as archive_action
+
+                response = archive_action(
+                    command,
+                    chat_id,
+                    user_id,
+                    self.archive_database
+                )
+
+                self.notify(
+                    chat_id, response,
+                    message['message_id']
+                )
+
+            except Exception as error:
+                LOG.warning(
+                    'Archive privacy error: %s',
+                    type(error).__name__
+                )
+                self.notify(
+                    chat_id,
+                    'Не удалось изменить настройки архива.',
+                    message['message_id']
+                )
+
+            return
+
         if command and command not in COMMUNITY_COMMANDS | FOOTBALL_COMMANDS | FEATURE_COMMANDS | LEARNING_COMMANDS | PARTICIPANT_COMMANDS | PERSONAL_COMMANDS | {'/read', '/bubus', '/predict', '/weather', '/convert', '/start', '/auto_on', '/auto_off', '/status', '/quality'}:
             return
         if (not private and user_id and (message.get('from', {}).get('username') or '').casefold() == TEASE_USERNAME
@@ -2164,10 +2213,10 @@ class Bot:
         self.telegram.call('setMyCommands', commands=[{'command': cmd[1:], 'description': desc} for cmd, desc in COMMANDS])
         if self.archive_enabled:
             try:
-                from archive_live import initialize_live
+                from archive_privacy import initialize_privacy
                 from archive_download import worker as archive_worker
 
-                initialize_live(self.archive_database)
+                initialize_privacy(self.archive_database)
 
                 threading.Thread(
                     target=archive_worker,
