@@ -172,15 +172,15 @@ class SportsScoreboard:
             if excluded_competition(candidate.competition):
                 continue
 
-            # Never duplicate a match already supplied
-            # by either primary provider.
-            if any(
-                same_match(candidate, match)
-                for match in result.values()
-            ):
+            # A stale pre-match row must not hide a live reserve feed.
+            supplied = [m for m in result.values() if same_match(candidate, m)]
+            if len(supplied) > 1:
+                continue
+            if supplied and (supplied[0].status not in ("scheduled", "unknown")
+                             or now < candidate.kickoff):
                 continue
 
-            candidates = [
+            candidates = supplied or [
                 match for match in originals
                 if same_match(candidate, match)
             ]
@@ -191,9 +191,6 @@ class SportsScoreboard:
             original = candidates[0] if candidates else None
 
             if original is not None:
-                if original.id in result:
-                    continue
-
                 if excluded_competition(original.competition):
                     continue
 
@@ -208,6 +205,8 @@ class SportsScoreboard:
                     raise FootballError(
                         "sports_calendar_identity_mismatch"
                     )
+                if supplied and incoming.status not in ("live", "break", "finished"):
+                    continue
 
                 registered, reason = self.registry.resolve(
                     incoming,
@@ -218,7 +217,9 @@ class SportsScoreboard:
                     errors.append("registry_" + reason)
                     continue
 
-                if registered.id in result or registered.id in conflicts:
+                if registered.id in conflicts or (registered.id in result and not supplied):
+                    continue
+                if supplied and registered.id != supplied[0].id:
                     continue
 
                 original = original or registered

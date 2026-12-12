@@ -748,7 +748,7 @@ class Football:
 
             import os
             if os.environ.get(
-                'BUBUS_SPORTS_FALLBACK', '0'
+                'BUBUS_SPORTS_FALLBACK', '1'
             ).strip().lower() in ('1', 'true', 'yes', 'on'):
                 from sports_scoreboard import SportsScoreboard
                 source = SportsScoreboard(
@@ -826,8 +826,12 @@ class Football:
             from forecast_reserve import complete_schedule
             matches = complete_schedule(matches, day, rows, now)
         from prediction_buttons import completed_goal_links
-        return scoreboard_text(matches, day, checked, request.get('filter', ''),
-                               completed_goal_links(self.store, chat_id, matches))
+        answer = scoreboard_text(matches, day, checked, request.get('filter', ''),
+                                 completed_goal_links(self.store, chat_id, matches))
+        if rows:
+            from sports_identity import bind_forecast_buttons
+            bind_forecast_buttons(answer, matches, rows)
+        return answer
 
     def poll(self, send, allowed, on_goal=None, staged=None):
         """Single poll; state reserved before send, including uncertain Telegram sends."""

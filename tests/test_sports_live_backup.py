@@ -1,0 +1,76 @@
+import unittest
+from unittest.mock import patch, Mock
+from datetime import datetime
+from dataclasses import replace
+from live_football import Match, Goal, Football, FootballError, MOSCOW, PREFIX
+from sports_identity import same_match
+from sports_scoreboard import SportsScoreboard
+
+
+class Store:
+    def __init__(self):
+        self.data = {'chat_id': 1}
+
+    def get(self, key, default=None):
+        return self.data.get(key, default)
+
+    def set(self, key, value):
+        self.data[key] = value
+
+
+class Backup(unittest.TestCase):
+    def setUp(self):
+        self.day = datetime(2026, 12, 12, 18, tzinfo=MOSCOW)
+        self.now = self.day.timestamp()+60
+        self.fnk = Match('fnk:1', 'Чемпионат Англии, 15-й тур.', 'Ливерпуль',
+                         'Лидс', self.day.timestamp(), 'scheduled', '', None, None, 'fnk')
+        self.s = replace(self.fnk, id='sports:2', competition='Премьер-лига Англия (АПЛ) 2026/2027',
+                         url='sports', source='Sports.ru', checked=self.now, status='live',
+                         home_score=1, away_score=0, goals=(Goal('g', (1,0), '1′', 'Игрок', 'goal', ''),))
+        self.store = Store()
+        self.primary = Mock(last_error='')
+        self.fetch = Mock(return_value='html')
+        self.board = SportsScoreboard(self.store, self.primary, lambda:self.now,
+                                      lambda:[self.s], self.fetch)
+
+    def test_round_suffix_only(self):
+        self.assertTrue(same_match(self.s, self.fnk))
+        self.assertFalse(same_match(self.s, replace(self.fnk,competition='Чемпионат Англии, женщины')))
+        self.assertFalse(same_match(self.s, replace(self.fnk,away='Челси')))
+
+    def test_stale_then_recovered(self):
+        self.primary.day.return_value = ([self.fnk], self.now)
+        with patch('sports_scoreboard.parse_match',return_value=self.s):
+            rows,_ = self.board.day(self.day.date())
+        self.assertEqual([(m.id,m.home_score) for m in rows],[('fnk:1',1)])
+        self.primary.day.return_value = ([replace(self.fnk,status='live',home_score=1,away_score=0)], self.now)
+        rows,_ = self.board.day(self.day.date())
+        self.assertEqual([m.id for m in rows],['fnk:1'])
+        self.fetch.assert_called_once()
+
+    def test_captcha_then_primary_uses_same_identity(self):
+        self.primary.day.side_effect = FootballError('captcha')
+        with patch('sports_scoreboard.parse_match',return_value=self.s):
+            rows,_ = self.board.day(self.day.date())
+        self.assertEqual([m.id for m in rows],['sports:2'])
+        self.store.set(PREFIX+'seen:1',{'sports:2':dict(status='live',score=[1,0],announced_score=[1,0])})
+        self.primary.day.side_effect = None
+        self.primary.day.return_value = ([replace(self.fnk,status='live',home_score=1,away_score=0)], self.now)
+        rows,_ = self.board.day(self.day.date())
+        self.assertEqual([m.id for m in rows],['sports:2'])
+
+    def test_default_and_opt_out(self):
+        with patch.dict('os.environ',{},clear=True):
+            self.assertIsInstance(Football(self.store).source,SportsScoreboard)
+        with patch.dict('os.environ',{'BUBUS_SPORTS_FALLBACK':'0'}):
+            self.assertNotIsInstance(Football(self.store).source,SportsScoreboard)
+
+    def test_sports_button_uses_saved_forecast_id(self):
+        from sports_identity import bind_forecast_buttons
+        from live_football import scoreboard_text
+        page = scoreboard_text([self.s],self.day.date(),self.now)
+        record = dict(home='Ливерпуль',away='Лидс Юнайтед',competition='Чемпионат Англии',
+                      kickoff=self.s.kickoff,match_id='s365:123')
+        bind_forecast_buttons(page,[self.s],[record])
+        self.assertEqual(page.prediction_buttons['fp:0']['match_id'],'s365:123')
+        self.assertEqual(self.s.id,'sports:2')

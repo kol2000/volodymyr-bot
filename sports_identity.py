@@ -43,6 +43,7 @@ def competition_key(value):
     value = " ".join(
         value.casefold().split()
     )
+    value = re.sub(r",\s*\d{1,2}-й тур\.?$", "", value)
     value = re.sub(r"\s+\d{4}/\d{4}$", "", value)
     return COMPETITIONS.get(value)
 
@@ -80,6 +81,21 @@ def unique_match(incoming, known):
         return None
 
     return candidates[0]
+
+
+def bind_forecast_buttons(answer, matches, records):
+    """Keep live identities intact while routing buttons to the saved forecast."""
+    from types import SimpleNamespace
+    by_id = {m.id: m for m in matches}
+    for page in [answer, *getattr(answer, 'continuations', [])]:
+        for request in (getattr(page, 'prediction_buttons', None) or {}).values():
+            match = by_id.get(request['match_id'])
+            if not match or match.source != 'Sports.ru':
+                continue
+            ids = [r['match_id'] for r in records if r['kickoff'] == match.kickoff
+                   and same_match(match, SimpleNamespace(**r))]
+            if len(ids) == 1:
+                request['match_id'] = ids[0]
 
 
 def preserve_identity(incoming, original):
