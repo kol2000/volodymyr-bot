@@ -282,7 +282,7 @@ def audit(
         )
 
         require(
-            new_ids[0] == initial_ids[0],
+            previous.approved_transition(old_ids[0], new_ids[0]),
             "Unverified calendar change",
         )
 
@@ -360,7 +360,7 @@ def audit(
 
         require(
             observation.get("calendar_changed")
-            is False,
+            is (old_ids[0] != new_ids[0]),
             "Unexpected calendar_changed",
         )
 

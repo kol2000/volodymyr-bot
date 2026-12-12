@@ -90,6 +90,27 @@ class RestoreTests(unittest.TestCase):
         result = restore(self.match, self.path, -100)
         self.assertEqual(len(result.goals), 2)
 
+    def test_rounding_but_not_conflicting_minutes(self):
+        self.insert(self.job)
+        row = copy.deepcopy(self.job)
+        row['match_goals'][0]['minute'] = '24′'
+        self.insert(row)
+        self.assertEqual(len(restore(self.match,self.path,-100).goals),2)
+        row['match_goals'][0]['minute'] = '25′'
+        self.insert(row)
+        with self.assertRaises(TimelineError):
+            restore(self.match,self.path,-100)
+
+    def test_disputed_own_goal_isolated_only_in_single_clip_mode(self):
+        self.insert(self.job)
+        row = copy.deepcopy(self.job)
+        row['match_goals'][0].update(player='Другой',kind='own-goal')
+        self.insert(row)
+        with self.assertRaises(TimelineError):
+            restore(self.match,self.path,-100)
+        safe = restore(self.match,self.path,-100,allow_partial=True)
+        self.assertEqual([g.score for g in safe.goals],[(1,1)])
+
     def test_conflicting_snapshots(self):
         self.insert(self.job)
         modified = copy.deepcopy(self.job)

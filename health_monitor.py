@@ -71,7 +71,49 @@ def video_jobs():
     with db() as conn:
         counts=dict(conn.execute("SELECT status,count(*) FROM goal_video_jobs WHERE (status IN ('editing','uncertain','album_editing','album_uncertain','failed') AND created>?) OR (status='pending' AND expires<?) GROUP BY status",(now-7*86400,now-900)))
         stalled=conn.execute("SELECT count(*) FROM goal_video_jobs j LEFT JOIN goal_video_diagnostics d USING(chat_id,message_id) WHERE j.status='pending' AND j.created<? AND j.expires>? AND coalesce(d.checked,0)<?",(now-1200,now,now-1200)).fetchone()[0]
-    return result('warn' if counts or stalled else 'ok',f'Просроченные/неопределённые: {counts}; без проверки 20 мин: {stalled}. Повтор отправки не выполняется')
+        missing=conn.execute("""SELECT count(*), max(n) FROM (
+            SELECT j.match_id, count(*) n FROM goal_video_jobs j
+            LEFT JOIN goal_video_diagnostics d USING(chat_id,message_id)
+            WHERE j.created BETWEEN ? AND ? AND
+              (j.status='pending' OR (j.status='cancelled' AND d.reason='expired'))
+            GROUP BY j.match_id HAVING count(*)>=2
+        )""",(now-6*3600,now-1800)).fetchone()
+    detail=f'Просроченные/неопределённые: {counts}; без проверки 20 мин: {stalled}.'
+    if missing[0]:
+        detail+=f' Матчей с двумя и более голами без видео дольше 30 мин: {missing[0]}. Максимум за матч: {missing[1]}.'
+    return result('warn' if counts or stalled or missing[0] else 'ok', detail)
+
+
+def outcome_coverage():
+    from forecast_service import JOURNAL, read_observation
+    from forecast_notifications import confirmed
+    now=time.time()
+    if not (JOURNAL/'observations').is_dir():
+        return result('warn','Журнал прогнозов недоступен')
+    due=[r for p in (JOURNAL/'observations').glob('*.json')
+         if now-7*86400 <= (r:=read_observation(p))['kickoff'] <= now-6*3600]
+    missing=sum(not confirmed(JOURNAL,r) for r in due)
+    return result('warn' if missing else 'ok',
+                  f'За 7 дней, спустя 6 ч после старта: подтверждено {len(due)-missing}/{len(due)}. Ожидают: {missing}.')
+
+
+def live_coverage():
+    now=time.time()
+    with db() as conn:
+        def setting(key, default):
+            row=conn.execute('SELECT value FROM settings WHERE key=?',(key,)).fetchone()
+            return json.loads(row[0]) if row else default
+        if not setting('livefootball:enabled',False):
+            return result('ok','Трансляции отключены')
+        seen=setting('livefootball:seen:'+str(setting('chat_id',0)),{})
+        error=setting('livefootball:error','')
+    active=[r for r in seen.values() if r.get('status') in ('live','break')
+            and 0 <= now-r.get('kickoff',0) < 8*3600]
+    stale=sum(now-(r.get('checked') or 0)>900 for r in active)
+    broken='sports_match_' in error or 'sports_inconsistent_' in error or 'sports_calendar_' in error
+    return result('warn' if stale or broken else 'ok',
+        f'Трансляций в игре: {len(active)}. Без свежих данных 15 минут: {stale}. '
+        + ('Сбой резервного источника Sports.ru.' if broken else ''))
 
 
 def telegram_health(client):
@@ -269,6 +311,8 @@ def run(write=False,deep=False):
     check('Бот',lambda:result('ok' if unit('volodymyr-bot')=='active' else 'error','Служба '+unit('volodymyr-bot')))
     check('Сервер',server);check('Telegram API',lambda:telegram_health(client));check('Telegram Desktop',desktop)
     check('Видео голов',video_jobs);check('Таймеры прогнозов',forecasts)
+    check('Результаты прогнозов',outcome_coverage)
+    check('Свежесть трансляций',live_coverage)
     check('YouTube РПЛ',youtube_health)
 
     from ai_health import (

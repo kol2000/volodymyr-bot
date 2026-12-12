@@ -317,10 +317,13 @@ class SourceTests(unittest.TestCase):
     def test_default_football_source_is_fnk_without_changing_enabled_or_bank(self):
         self.store.set(PREFIX + 'enabled', True)
         self.store.set('salary_bank', 800)
-        football = Football(self.store)
+        with patch.dict('os.environ', {'BUBUS_SPORTS_FALLBACK':'1'}):
+            football = Football(self.store)
         from soccer365_football import SupplementedScoreboard
-        self.assertIsInstance(football.source, SupplementedScoreboard)
-        self.assertIsInstance(football.source.primary, KulichkiScoreboard)
+        from sports_scoreboard import SportsScoreboard
+        self.assertIsInstance(football.source, SportsScoreboard)
+        self.assertIsInstance(football.source.primary, SupplementedScoreboard)
+        self.assertIsInstance(football.source.primary.primary, KulichkiScoreboard)
         self.assertTrue(football.enabled())
         self.assertEqual(self.store.get('salary_bank'), 800)
 

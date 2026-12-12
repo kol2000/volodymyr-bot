@@ -32,7 +32,7 @@ def rotating_targets(targets, cursor, limit=30):
     return ([r for r in ordered if r[1]>cursor]+[r for r in ordered if r[1]<=cursor])[:limit]
 
 
-def attach_confirmed_timeline(match, selection, path, chat, now):
+def attach_confirmed_timeline(match, selection, path, chat, now, *, allow_partial=False):
     from attach_match_album import retained_final
 
     confirmed = retained_final(
@@ -50,7 +50,7 @@ def attach_confirmed_timeline(match, selection, path, chat, now):
     ):
         raise TimelineError('final_context_changed')
 
-    return restore(confirmed, path, chat)
+    return restore(confirmed, path, chat, allow_partial=True) if allow_partial else restore(confirmed, path, chat)
 
 
 def automatic(path=STATE/'bot.sqlite3',config=CONFIG,now=None):
@@ -101,7 +101,7 @@ def automatic(path=STATE/'bot.sqlite3',config=CONFIG,now=None):
                     and refreshed.home_score + refreshed.away_score > 0
                 ):
                     refreshed = attach_confirmed_timeline(
-                        refreshed, sel, path, chat, now
+                        refreshed, sel, path, chat, now, allow_partial=True
                     )
 
                     print(

@@ -165,7 +165,7 @@ def parse_match(html, expected=None, now=None):
         kind = event.get("typeScore")
 
         # Only verified scoring event types are accepted.
-        if kind not in ("NONE", "OWN_GOAL"):
+        if kind not in ("NONE", "OWN_GOAL", "PENALTY"):
             complete = False
             break
 
@@ -174,7 +174,7 @@ def parse_match(html, expected=None, now=None):
             score=after,
             minute=minute_text,
             player=player,
-            kind="own-goal" if kind == "OWN_GOAL" else "goal",
+            kind={"OWN_GOAL": "own-goal", "PENALTY": "penalty-goal"}.get(kind, "goal"),
             description=""
         ))
 

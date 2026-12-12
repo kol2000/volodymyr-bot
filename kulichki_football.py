@@ -482,7 +482,7 @@ class KulichkiScoreboard:
                     home=m.home, away=m.away, kickoff=m.kickoff, status=m.status, label=m.label,
                     home_score=m.home_score, away_score=m.away_score, url=m.url, source=NAME, checked=m.checked)
                     for m in self.matches.values()] + [r for r in self.store.get(PREFIX + 'fnk_selection', [])
-                        if r.get('id','').startswith('s365:')])
+                        if r.get('id','').startswith(('s365:', 'sports:'))])
             result = sorted((m for key, m in self.matches.items() if key not in failed and
                              datetime.fromtimestamp(m.kickoff, MOSCOW).date() == day),
                             key=lambda m: (m.kickoff, m.id))

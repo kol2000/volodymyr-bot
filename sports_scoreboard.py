@@ -38,6 +38,7 @@ class SportsScoreboard:
         self.dated_calendar = calendar is None
         self.follow_updates = False
         self.last_error = ""
+        self.failures = {}
 
     def prediction_matches(self, day, query=""):
         return self.primary.prediction_matches(day, query)
@@ -75,10 +76,10 @@ class SportsScoreboard:
             if getattr(self.primary, "last_error", ""):
                 errors.append(self.primary.last_error)
 
-        except FootballError as error:
+        except (FootballError, OSError, ValueError) as error:
             primary = []
             checked = now
-            errors.append(str(error))
+            errors.append(str(error) if isinstance(error, FootballError) else type(error).__name__)
 
         result = {}
         conflicts = set()
@@ -176,9 +177,12 @@ class SportsScoreboard:
             supplied = [m for m in result.values() if same_match(candidate, m)]
             if len(supplied) > 1:
                 continue
-            if supplied and (supplied[0].status not in ("scheduled", "unknown")
-                             or now < candidate.kickoff):
-                continue
+            if supplied:
+                first = supplied[0]
+                stale_live = (first.status in ('live', 'break') and first.checked
+                              and now - first.checked > 300)
+                if now < candidate.kickoff or (not stale_live and first.status not in ('scheduled','unknown')):
+                    continue
 
             candidates = supplied or [
                 match for match in originals
@@ -194,6 +198,10 @@ class SportsScoreboard:
                 if excluded_competition(original.competition):
                     continue
 
+            attempts, retry_at = self.failures.get(candidate.url, (0, 0))
+            if now < retry_at:
+                errors.append("sports_match_retry_pending")
+                continue
             try:
                 html = self.fetch(candidate.url)
 
@@ -205,7 +213,12 @@ class SportsScoreboard:
                     raise FootballError(
                         "sports_calendar_identity_mismatch"
                     )
+                self.failures.pop(candidate.url, None)
                 if supplied and incoming.status not in ("live", "break", "finished"):
+                    continue
+                if supplied and stale_live and any(a is not None and (b is None or b < a)
+                        for a,b in zip((first.home_score,first.away_score),
+                                       (incoming.home_score,incoming.away_score))):
                     continue
 
                 registered, reason = self.registry.resolve(
@@ -259,9 +272,28 @@ class SportsScoreboard:
                 )
 
             except Exception as error:
+                self.failures[candidate.url] = (attempts + 1, now + min(120, 15 * 2**min(attempts,3)))
+                if len(self.failures) > 200:
+                    self.failures = {k:v for k,v in self.failures.items() if v[1] > now}
                 errors.append(
-                    "sports_match_" + type(error).__name__
+                    str(error) if isinstance(error, FootballError) and str(error).startswith('sports_')
+                    else "sports_match_" + type(error).__name__
                 )
+
+        # Album workers read the retained selection after the live feed rolls over.
+        finals = {m.id: m for m in result.values()
+                  if m.id.startswith("sports:") and m.status == "finished"}
+        if finals:
+            key = PREFIX + "fnk_selection"
+            previous_rows = self.store.get(key, [])
+            rows = [r for r in previous_rows if r["id"] not in finals and
+                    (not r["id"].startswith("sports:") or r["kickoff"] >= now - 8*86400)]
+            for m in finals.values():
+                rows.append({k: getattr(m,k) for k in (
+                    "id","competition","home","away","kickoff","status","label",
+                    "home_score","away_score","url","source","checked")})
+            if rows != previous_rows:
+                self.store.set(key, rows)
 
         self.last_error = "; ".join(sorted(set(errors)))
 

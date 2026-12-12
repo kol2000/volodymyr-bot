@@ -573,11 +573,25 @@ def read_observation(path):
     return record
 
 
-def settle(record, match, folder=JOURNAL, now=None):
+def settle(record, match, folder=JOURNAL, now=None, *, corroboration=None):
     now=datetime.now(timezone.utc).timestamp() if now is None else now
     validate(record)
     if any(getattr(match,k)!=record[k] for k in ('home','away','competition')) or match.id!=record['match_id']:raise ValueError('result identity mismatch')
-    if match.kickoff!=record['kickoff']:return 'schedule_changed'
+    moved = match.kickoff != record['kickoff']
+    if moved:
+        from live_football import MOSCOW
+        other = corroboration or {}
+        if not (record['kind']=='european_league' and match.source=='ESPN'
+                and abs(match.kickoff-record['kickoff']) <= 6*3600
+                and record['created'] < min(match.kickoff, record['kickoff'])
+                and datetime.fromtimestamp(match.kickoff,MOSCOW).date()
+                    == datetime.fromtimestamp(record['kickoff'],MOSCOW).date()
+                and other.get('id')==match.id and other.get('status')=='finished'
+                and other.get('source') in ('Soccer365','Футбол на Куличках')
+                and other.get('url') and other['url'] != match.url
+                and all(other.get(k)==getattr(match,k) for k in
+                        ('home','away','competition','kickoff','home_score','away_score'))):
+            return 'schedule_changed'
     if match.status!='finished' or now<match.kickoff+2*3600:return 'pending'
     score=[match.home_score,match.away_score]
     if not all(type(v) is int and 0<=v<=30 for v in score):return 'invalid_score'
@@ -597,6 +611,8 @@ def settle(record, match, folder=JOURNAL, now=None):
         score=regular
     actual=0 if score[0]>score[1] else 2 if score[0]<score[1] else 1
     result=dict(match_id=match.id,competition=match.competition,score_90=score,actual=actual,forecast_sha256=checksum(record),source=match.url,checked=now)
+    if moved:
+        result.update(verified_kickoff=match.kickoff, corroborating_source=other['url'])
     path=Path(folder)/'results'/(identity(record)+'.json')
     if not write_once(path,result):
         saved=json.loads(path.read_text())

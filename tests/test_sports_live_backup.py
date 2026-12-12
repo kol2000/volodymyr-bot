@@ -59,6 +59,27 @@ class Backup(unittest.TestCase):
         rows,_ = self.board.day(self.day.date())
         self.assertEqual([m.id for m in rows],['sports:2'])
 
+    def test_failure_backoff_and_recovery(self):
+        self.primary.day.side_effect = TimeoutError()
+        self.fetch.side_effect = [OSError(), 'html']
+        for _ in range(2):
+            with self.assertRaises(FootballError):
+                self.board.day(self.day.date())
+        self.assertEqual(self.fetch.call_count,1)
+        self.now += 16
+        with patch('sports_scoreboard.parse_match',return_value=replace(self.s,status='finished')):
+            rows,_ = self.board.day(self.day.date())
+        self.assertEqual(rows[0].status,'finished')
+        self.assertFalse(self.board.failures)
+        self.assertEqual(self.store.get(PREFIX+'fnk_selection')[0]['id'],'sports:2')
+
+    def test_stalled_live(self):
+        self.primary.day.return_value = ([replace(self.fnk,status='live',checked=self.now-310,
+             home_score=0,away_score=0)], self.now)
+        with patch('sports_scoreboard.parse_match',return_value=self.s):
+            rows,_ = self.board.day(self.day.date())
+        self.assertEqual(rows[0].home_score,1)
+
     def test_default_and_opt_out(self):
         with patch.dict('os.environ',{},clear=True):
             self.assertIsInstance(Football(self.store).source,SportsScoreboard)

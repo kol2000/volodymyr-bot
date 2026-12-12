@@ -48,11 +48,33 @@ def report(folder):
 
 
 def fetch_result(record):
-    try:
-        return primary_result(record)
-    except (FootballError, OSError):
-        from forecast_reserve import reserve_final
-        return reserve_final(record)
+    failure = None
+    for lookup in (primary_result, reserve_lookup):
+        try:
+            match = lookup(record)
+            if match.status == 'finished' and match.kickoff == record['kickoff']:
+                return match
+            if record['kind'] != 'european_league':
+                return match
+        except (FootballError, OSError, ValueError) as exc:
+            failure = exc
+    if record['kind'] != 'european_league':
+        raise failure or FootballError('no_final')
+    from espn_finals import final
+    return final(record)
+
+
+def reserve_lookup(record):
+    from forecast_reserve import reserve_final
+    return reserve_final(record)
+
+
+def settle_final(record, match, folder=JOURNAL, now=None):
+    if match.kickoff == record['kickoff'] or match.source != 'ESPN':
+        return settle(record, match, folder, now)
+    # A moved kickoff needs the original provider's own saved, finished fixture.
+    from forecast_reserve import retained_agreement
+    return settle(record, match, folder, now, corroboration=retained_agreement(record, match))
 
 
 def primary_result(record):
@@ -162,7 +184,7 @@ def run(days=3,limit=20,write=False,with_model=False,folder=JOURNAL):
         if now<record['kickoff']+7200:continue
         try:
             match=fetch_result(record)
-            if write:stats['result_'+settle(record,match,folder,now)]+=1
+            if write:stats['result_'+settle_final(record,match,folder,now)]+=1
             else:stats['result_checked_'+match.status]+=1
         except (FootballError,OSError,ValueError) as e:stats['result_error']+=1;print(record['match_id'],type(e).__name__)
     print(json.dumps(dict(stats),ensure_ascii=False,sort_keys=True));print(json.dumps(report(folder),ensure_ascii=False,indent=2))

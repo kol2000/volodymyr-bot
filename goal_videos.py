@@ -928,7 +928,7 @@ def caption(job, clip=None):
         line = line.rstrip()
         if re.match(r'^\s*(?:ФНК:|Видео:\s*@|https?://)', line):
             continue
-        if re.match(r'^\s*(?:Футбол на Куличках|Спорт-Экспресс|Soccer365)\s*·\s*проверено\b', line):
+        if re.match(r'^\s*(?:Футбол на Куличках|Спорт-Экспресс|Soccer365|Sports\.ru)\s*·\s*проверено\b', line):
             footer = line.strip()
             continue
         lines.append(line)
@@ -941,6 +941,7 @@ def caption(job, clip=None):
         name, _, rest = footer.partition(' · ')
         label = escape(name)
         if parsed.scheme == 'https' and ((parsed.netloc == 'football.kulichki.net' and parsed.path.startswith('/trans/')) or
+                                        (parsed.netloc == 'www.sports.ru' and re.fullmatch(r'/football/match/[\w-]+/',parsed.path)) or
                                         (parsed.netloc == 'soccer365.ru' and re.fullmatch(r'/live/match-[a-z0-9-]+/|/games/[1-9]\d*/',parsed.path))):
             label = f'<a href="{escape(url, quote=True)}">{label}</a>'
         tail = label + (' · ' + escape(rest) if rest else '')

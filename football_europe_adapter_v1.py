@@ -385,6 +385,13 @@ def load_all(leagues=None):
             load_archive(league)
         )
 
+        if league == "Bundesliga":
+            import football_europe_bundesliga_monitor_v2 as monitor
+            latest = monitor.load_previous_observation()[0]
+            require(monitor.approved_transition(archive.name, monitor.dataset_id(latest)),
+                    "Unreviewed Bundesliga calendar")
+            calendar = latest
+
         normalized = [
             normalize_match(league, row)
             for row in calendar["matches"]

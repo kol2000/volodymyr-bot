@@ -1,0 +1,79 @@
+import sqlite3
+import unittest
+from unittest.mock import patch
+from datetime import datetime
+import espn_finals
+import health_monitor
+import forecast_cycle
+import football_europe_bundesliga_monitor_v2 as calendar
+from sports_source import parse_match
+from live_football import FootballError
+from attach_match_album import confirm_caption
+
+
+class FootballRepair(unittest.TestCase):
+    def setUp(self):
+        self.record = dict(match_id='s365:123', home='Манчестер Юнайтед', away='Ковентри Сити',
+                           competition='Чемпионат Англии', kind='european_league', kickoff=1796482800)
+        self.event = dict(id='123', date='2026-12-05T16:35Z',
+            status={'type':dict(name='STATUS_FULL_TIME',state='post',completed=True)},
+            competitions=[dict(competitors=[
+                dict(homeAway='away',team=dict(displayName='Coventry City'),score='1'),
+                dict(homeAway='home',team=dict(displayName='Manchester United'),score='3')])])
+        self.data = dict(leagues=[dict(slug='eng.1')],events=[self.event])
+
+    def lookup(self):
+        return espn_finals.final(self.record,lambda *_: self.data)
+
+    def test_exact_sides_and_real_kickoff(self):
+        result = self.lookup()
+        self.assertEqual((result.home_score,result.away_score,result.kickoff),(3,1,1796488500))
+
+    def test_nonfinal_duplicate_wrong_date(self):
+        for change in (dict(date='2026-12-06T16:35Z'),dict(status={'type':dict(name='LIVE')})):
+            self.data['events']=[dict(self.event,**change)]
+            with self.assertRaises(FootballError): self.lookup()
+        self.data['events']=[self.event,self.event]
+        with self.assertRaises(FootballError): self.lookup()
+
+    def test_cascade(self):
+        result=self.lookup()
+        with patch('forecast_cycle.primary_result',side_effect=FootballError('captcha')), \
+             patch('forecast_cycle.reserve_lookup',side_effect=TimeoutError), \
+             patch('espn_finals.final',return_value=result):
+            self.assertEqual(forecast_cycle.fetch_result(self.record),result)
+
+    def test_calendar_no_rollback(self):
+        self.assertTrue(calendar.approved_transition(calendar.INITIAL_ID,calendar.JAN14_ID))
+        self.assertFalse(calendar.approved_transition(calendar.JAN14_ID,calendar.INITIAL_ID))
+        self.assertFalse(calendar.approved_transition(calendar.JAN14_ID,'0'*64))
+
+    def test_penalty_and_stoppage(self):
+        event=dict(id=14,team='away',homeScore=0,awayScore=1,matchTime=90,stoppageMin=12,
+                   goalScorer={'name':'Игрок'},type='SCORE_CHANGE',typeScore='PENALTY')
+        state={'football-online-match':dict(id=123,linkToHub='/football/match/a-b/',
+               scheduledAt='2026-12-12T13:00:00Z',matchStatus='CLOSED',tournamentName='Ла Лига Испания',
+               scores=dict(home=0,away=1)), 'football-online-teams':dict(home=dict(name='A'),away=dict(name='B')),
+               'football-online-events':dict(events=[event])}
+        with patch('sports_source.extract_match_state',return_value=state):
+            goal,=parse_match('').goals
+            self.assertEqual((goal.kind,goal.minute),('penalty-goal','90+12′'))
+            event['typeScore']='UNKNOWN'
+            with self.assertRaises(FootballError): parse_match('')
+
+    def test_album(self):
+        confirm_caption('La Liqa Levante 3:3 Deportivo Alaves','Леванте','Алавес',(3,3))
+
+    def test_healthy_poll_can_hide_missing_videos(self):
+        db=sqlite3.connect(':memory:')
+        self.addCleanup(db.close)
+        db.executescript("""
+            CREATE TABLE goal_video_jobs(chat_id,message_id,match_id,status,created,expires);
+            CREATE TABLE goal_video_diagnostics(chat_id,message_id,checked,reason);
+            INSERT INTO goal_video_jobs VALUES(1,1,'A','pending',1,5000),(1,2,'A','pending',2,5000);
+            INSERT INTO goal_video_diagnostics VALUES(1,1,2999,'waiting'),(1,2,2999,'waiting');
+        """)
+        with patch('health_monitor.db',return_value=db),patch('health_monitor.time.time',return_value=3000):
+            self.assertEqual(health_monitor.video_jobs()['status'],'warn')
+            db.execute("UPDATE goal_video_jobs SET status='attached'")
+            self.assertEqual(health_monitor.video_jobs()['status'],'ok')

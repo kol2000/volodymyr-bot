@@ -307,7 +307,7 @@ def run(write):
     # an unverified calendar version.
 
     require(
-        old_ids[0] == new_ids[0],
+        previous.approved_transition(old_ids[0], new_ids[0]),
         "CALENDAR_CHANGED: manual DFL "
         "verification required"
     )
@@ -352,7 +352,7 @@ def run(write):
         "states_id": new_ids[1],
         "previous_provider_id": old_ids[2],
         "provider_id": new_ids[2],
-        "calendar_changed": False,
+        "calendar_changed": old_ids[0] != new_ids[0],
         "states_changed": old_ids[1] != new_ids[1],
         "provider_changed": old_ids[2] != new_ids[2],
         "source_sha256": season.sha(source_raw),

@@ -103,7 +103,7 @@ def parse_timeline(raw, final, match_id):
     return tuple(result)
 
 
-def restore(match, path, chat_id):
+def restore(match, path, chat_id, *, allow_partial=False):
 
     if match.status != "finished":
         raise TimelineError("match_not_finished")
@@ -170,9 +170,30 @@ def restore(match, path, chat_id):
     if not variants:
         raise TimelineError("no_complete_timeline")
 
-    if len(variants) != 1:
-        raise TimelineError("conflicting_timelines")
-
     timeline = next(iter(variants.values()))
+    if len(variants) > 1:
+        disputed = set()
+        # Keep a complete observed snapshot, never splice different fixtures.
+        # Only the elapsed vs started minute may vary. A disputed own goal
+        # cannot supply a scorer for an automatic attachment.
+        for column in zip(*variants.values()):
+            if len({(g.id, tuple(g.score)) for g in column}) != 1:
+                raise TimelineError("conflicting_timelines")
+            minutes = [g.minute[:-1] for g in column]
+            if len(set(minutes)) > 1 and (any('+' in m for m in minutes)
+                    or max(map(int, minutes)) - min(map(int, minutes)) > 1):
+                raise TimelineError("conflicting_timelines")
+            if len({(g.player, g.kind) for g in column}) != 1:
+                if {g.kind for g in column} != {'own-goal', 'goal'}:
+                    raise TimelineError("conflicting_timelines")
+                if not allow_partial:
+                    raise TimelineError("disputed_own_goal")
+                disputed.add(column[0].id)
+        if any([int(g.minute[:-1].split('+')[0]) for g in seq] !=
+               sorted(int(g.minute[:-1].split('+')[0]) for g in seq)
+               for seq in variants.values()):
+            raise TimelineError("conflicting_timelines")
 
+        # Never present a disputed scorer as a verified event to clip matching.
+        timeline = tuple(g for g in timeline if g.id not in disputed)
     return replace(match, goals=timeline)

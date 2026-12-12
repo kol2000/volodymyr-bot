@@ -12,6 +12,18 @@ from soccer365_football import live_identity
 calendar = DatedCalendar()
 
 
+def retained_agreement(record, match, path=None):
+    import sqlite3, json
+    from contextlib import closing
+    from common import STATE
+    from live_football import PREFIX
+    path = path or STATE / 'bot.sqlite3'
+    with closing(sqlite3.connect(path.resolve().as_uri()+'?mode=ro', uri=True, timeout=3)) as db:
+        row = db.execute('SELECT value FROM settings WHERE key=?', (PREFIX+'fnk_selection',)).fetchone()
+    candidates = [m for m in json.loads(row[0]) if m['id'] == record['match_id']] if row else []
+    return candidates[0] if len(candidates) == 1 else None
+
+
 def reserve_final(record):
     original = SimpleNamespace(**record, id=record['match_id'])
     if record['kind'] != 'european_league' or competition_key(original.competition) not in (

@@ -201,7 +201,26 @@ def load_snapshot(directory, identifier):
     return value
 
 
+# Verified against the league and the home club, 2026-12-12:
+# https://www.bundesliga.com/en/bundesliga/matchday/2026-2027/16/fc-schalke-04-vs-sv-werder-bremen/accessibility
+# https://schalke04.de/aktuelles/matchcenter/2026-2027-bundesliga-16-fc-schalke-04-sv-werder-bremen/
+INITIAL_ID = "e20b6cca4ccd73b50aa8789258a07284f164931830f29f67124814e75238768a"
+JAN14_ID = "0c30c406c84768e5398bbef846bc71e21f4c0893f1199541c411723f773d8585"
+
+
+def approved_transition(old, new):
+    return old == new or (old, new) == (INITIAL_ID, JAN14_ID)
+
+
 def load_calendar(identifier):
+    # Rebuild the signed-off revision without replacing the initial season archive.
+    if identifier == JAN14_ID:
+        content = load_calendar(INITIAL_ID)
+        row, = [m for m in content["matches"] if m["id"] == "83298"]
+        for field in ("date", "kickoff_utc", "source_date_utc"):
+            row[field] = row[field].replace("2027-01-13", "2027-01-14")
+        require(dataset_id(content) == identifier, "Reviewed calendar hash mismatch")
+        return content
 
     require(
         valid_hash(identifier),

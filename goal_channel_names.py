@@ -6,6 +6,8 @@ def aliases(name):
 _original_aliases = aliases
 
 _EXTRA_GROUPS = (
+    ("алавес", "депортиво алавес", "Deportivo Alaves", "Alavés"),
+    ("леванте", "Levante", "Levante UD"),
     ("байер", "байер 04", "байер леверкузен",
      "Bayer Leverkusen", "Bayer 04 Leverkusen"),
     ("бешикташ", "бешикташ стамбул",

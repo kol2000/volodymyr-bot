@@ -185,7 +185,7 @@ def run(day, path, config_path, message_id, source_post, pages=4, apply=False, e
         data = fetch_public(clip.url, video=True)
         emit(f'MP4 получен: {len(data)/1024/1024:.2f} МБ.')
         # Recheck FNK after the potentially slow download, before reserving/editing.
-        if match.id.startswith('s365:'):
+        if match.id.startswith(('s365:', 'sports:')):
             from attach_match_album import refresh_match
             from retained_goal_timeline import TimelineError
 
@@ -199,7 +199,7 @@ def run(day, path, config_path, message_id, source_post, pages=4, apply=False, e
                 if fresh.status == 'finished' and not fresh.goals:
                     try:
                         fresh = attach_confirmed_timeline(
-                            fresh, selection, path, chat, time.time()
+                            fresh, selection, path, chat, time.time(), allow_partial=True
                         )
                     except TimelineError as error:
                         raise AttachError(

@@ -219,7 +219,7 @@ class CalendarCache:
 
             if (
                 self.attempted is None
-                or now - self.attempted >= CACHE_TTL
+                or now - self.attempted >= (60 if self.last_error else CACHE_TTL)
             ):
                 self.attempted = now
 
