@@ -20,6 +20,32 @@ class DelayedResultsTests(unittest.TestCase):
     def test_complete_day_cutoff_for_recent_delay(self):
         self.assertEqual(v8.training_cutoff(self.info,self.now),date(2026,12,1))
 
+    def test_short_name_and_settled_date_only_gap(self):
+        import tempfile,json
+        from pathlib import Path
+        self.assertEqual(v8.mapped_team({'халл сити':'Hull City'},'Халл'),'Hull City')
+        self.assertNotEqual(v8.soccer.identity('Халл'),v8.soccer.identity('Халл Сити'))
+        row=dict(self.row,home='Hull City',away='Tottenham Hotspur',
+                 schedule_status='DISCOVERED',kickoff_verified=False,kickoff_candidate_utc=None)
+        start=datetime(2026,12,1,18,tzinfo=v8.MOSCOW)
+        now=start+timedelta(hours=36)
+        record=dict(home='Халл',away='Тоттенхэм',competition='Чемпионат Англии',
+                    match_id='sports:123',kickoff=start.timestamp())
+        final=dict(match_id=record['match_id'],competition=record['competition'],score_90=[0,0],
+                   actual=1,forecast_sha256=service.checksum(record),checked=start.timestamp()+7200)
+        with tempfile.TemporaryDirectory() as tmp, patch.object(service,'JOURNAL',Path(tmp)), patch.object(
+                service,'identity',return_value='key'),patch('forecast_report_selection.select',return_value=[record]),patch.object(
+                v8.mapping_module,'load_mapping',return_value={'EPL':{'халл сити':'Hull City','тоттенхэм':'Tottenham Hotspur'}}):
+            path=Path(tmp)/'results/key.json'
+            path.parent.mkdir()
+            self.assertFalse(v8.settled_recent_fixture(row,now))
+            path.write_text(json.dumps(final))
+            self.assertEqual(v8.training_cutoff(dict(self.info,unresolved=[row]),now),start.date())
+            self.assertFalse(v8.settled_recent_fixture(row,start+timedelta(hours=48)))
+            self.assertFalse(v8.settled_recent_fixture(dict(row,finished=False),now))
+            path.write_text(json.dumps(dict(final,forecast_sha256='wrong')))
+            self.assertFalse(v8.settled_recent_fixture(row,now))
+
     def test_date_only_calendar_uses_same_bounded_complete_day(self):
         row=dict(self.row,schedule_status='DISCOVERED',kickoff_verified=False,kickoff_candidate_utc=None)
         info=dict(self.info,unresolved=[self.row,row])

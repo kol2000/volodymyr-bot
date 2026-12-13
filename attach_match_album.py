@@ -295,7 +295,7 @@ def render_and_attach(args, match, selection, score, items, original, output_dir
         data = download_album_clip(url, f'{channel}/{post_id}')
         digest = hashlib.sha256(data).hexdigest()
         if digest in hashes:
-            raise AttachError('В альбоме повторяется один и тот же ролик.')
+            raise DuplicateClip('В альбоме повторяется один и тот же ролик.')
         hashes.add(digest)
         path.write_bytes(data)
         paths.append(path)
@@ -407,6 +407,10 @@ def candidates(selected, posts, albums, now):
     return [r for r in result if sum(x['message_id'] == r['message_id'] for x in result) == 1]
 
 
+class DuplicateClip(AttachError):
+    pass
+
+
 def automatic(path=STATE / 'bot.sqlite3', fetch=fetch_public, execute=run, now=None):
     from attach_goal_video import setting
     from goal_videos import KEY
@@ -439,8 +443,12 @@ def automatic(path=STATE / 'bot.sqlite3', fetch=fetch_public, execute=run, now=N
             execute(SimpleNamespace(**option))
         except Exception as error:
             with database(path) as db:
-                db.execute('UPDATE match_album_checks SET error=? WHERE chat_id=? AND message_id=? AND source=?',
-                           (type(error).__name__,chat,option['message_id'],option['source']))
+                code=type(error).__name__
+                if str(error)=='sports_inconsistent_score_timeline':
+                    code='sports_inconsistent_score_timeline'
+                delay=3600 if isinstance(error,DuplicateClip) else 300
+                db.execute('UPDATE match_album_checks SET error=?,retry_at=? WHERE chat_id=? AND message_id=? AND source=?',
+                           (code,now+delay,chat,option['message_id'],option['source']))
             reason = str(error) if isinstance(error, AttachError) else type(error).__name__
             print(f"Альбом {option['source']}: {reason}", flush=True)
         # One album per pass: bound resource use and re-read settings before the next.

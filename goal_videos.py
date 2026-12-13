@@ -429,7 +429,7 @@ def russian_named(text, name):
 
 def domestic_broadcast(competition):
     return (not excluded_competition(competition) and bool(re.match(
-        r'^(?:Премьер-лига|РПЛ|Чемпионат России|Кубок России|Суперкубок России)\b', competition or '', re.I)))
+        r'^(?:Премьер-лига(?=\s*(?:$|[,.:]|Росс(?:ия|ии)\b|\d))|РПЛ|Чемпионат России|Кубок России|Суперкубок России)\b', competition or '', re.I)))
 
 
 def narrative_goal_reason(clip, job):

@@ -96,7 +96,7 @@ def video_jobs():
               (j.status='pending' OR (j.status='cancelled' AND d.reason='expired'))
             GROUP BY j.chat_id,j.match_id HAVING count(*)>=2
         """,(now-6*3600,now-1800)).fetchall()
-        names=[];unmatched=[]
+        names=[];unmatched=[];album_errors=[]
         covered=0
         tables={r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         fields={row[1] for row in conn.execute('PRAGMA table_info(goal_video_jobs)')}
@@ -115,6 +115,18 @@ def video_jobs():
                         LIMIT 1""",(chat,p['kickoff'],p['kickoff']+21600,label+' · ')).fetchone():
                         covered+=1
                         continue
+                    if {'match_album_checks','messages'} <= tables:
+                        issue=conn.execute("""
+                            SELECT a.error FROM match_album_checks a JOIN messages m USING(chat_id,message_id)
+                            WHERE a.chat_id=? AND m.human=0 AND m.timestamp BETWEEN ? AND ?
+                            AND instr(coalesce(m.body,m.text),?)>0
+                            AND a.error IN ('DuplicateClip','sports_inconsistent_score_timeline')
+                            ORDER BY a.retry_at DESC LIMIT 1""",
+                            (chat,p['kickoff'],p['kickoff']+21600,label+' · ')).fetchone()
+                        if issue:
+                            cause='повтор ролика в альбоме' if issue[0]=='DuplicateClip' else 'противоречие в хронологии Sports.ru'
+                            album_errors.append(f'{label} — {cause}')
+                            continue
                     if p.get('competition') and {'detail','final_checked'}<=diagnostics:
                         from goal_videos import domestic_broadcast
                         if not domestic_broadcast(p['competition']) and ordinary_video_search(conn,chat,mid,now):
@@ -125,11 +137,14 @@ def video_jobs():
     detail=[]
     if counts:detail.append(f'Ошибки очереди {counts}')
     if stalled:detail.append(f'Без проверки 20 мин — {stalled}')
+    if album_errors:detail.append('Нарезка не собрана. '+', '.join(album_errors))
     if names:detail.append('Без отдельных роликов более 30 мин — '+', '.join(names))
     summary='. '.join(detail) or 'Зависших заданий нет'
     if covered:summary+=f'. С итоговой нарезкой вместо отдельных видео — {covered}'
     if unmatched:summary+='. Поиск без совпадений — '+', '.join(unmatched)
-    return result('warn' if detail else 'ok', summary)
+    check=result('warn' if detail else 'ok', summary)
+    if detail:check['alert_detail']='. '.join(detail)
+    return check
 
 
 def outcome_coverage():
@@ -359,16 +374,15 @@ def backup_health():
 def incident_step(previous,checks,now):
     updated={};notices=[]
     for name,value in checks.items():
-        if name=='Soccer365' and (value['status']=='unknown' or all(
-                checks.get(k,{}).get('status')=='ok' for k in (
-                    'ФНК','Sports.ru','Полнота прогнозов','Свежесть трансляций','Результаты прогнозов'))):
+        if name=='Soccer365' and (value['status']=='unknown' or
+                all(checks.get(k,{}).get('status')=='ok' for k in ('ФНК','Sports.ru'))):
             continue
         old=previous.get(name,{})
         bad=value['status'] in ('warn','error')
         count=old.get('count',0)+(value['checked']>old.get('observed',0)) if bad else 0
         incident=dict(count=count,notified=old.get('notified',False),last=old.get('last',0),observed=value['checked'])
         if bad and count>=3 and (not incident['notified'] or now-incident['last']>=21600):
-            notices.append('⚠ '+name+': '+value['detail'][:170]);incident.update(notified=True,last=now)
+            notices.append('⚠ '+name+': '+value.get('alert_detail',value['detail'])[:170]);incident.update(notified=True,last=now)
         elif not bad and incident['notified'] and value['status']=='ok':
             notices.append('✅ '+name+': восстановлено');incident.update(notified=False,last=now)
         updated[name]=incident

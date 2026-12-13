@@ -123,6 +123,17 @@ class HistoricalAlbumTests(unittest.TestCase):
                 automatic(path,fetch=lambda _:self.history['html'],execute=execute,now=self.now)
                 execute.assert_not_called()
 
+    def test_duplicate_clip_slows_retries(self):
+        from attach_match_album import DuplicateClip
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)/'bot.sqlite3'; self.database(path).close()
+            execute=Mock(side_effect=DuplicateClip('duplicate'))
+            for now in (self.now,self.now+301):
+                automatic(path,fetch=lambda _:self.history['html'],execute=execute,now=now)
+            execute.assert_called_once()
+            with sqlite3.connect(path) as db:
+                self.assertEqual(db.execute('SELECT error FROM match_album_checks').fetchone()[0],'DuplicateClip')
+
     def test_preparation_failure_backoff(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory)/'bot.sqlite3'; self.database(path).close()

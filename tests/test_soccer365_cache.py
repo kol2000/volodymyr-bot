@@ -113,6 +113,8 @@ class CacheTests(unittest.TestCase):
         previous={'Soccer365':dict(count=2)}
         self.assertFalse(h.incident_step(previous,checks,time.time())[1])
         checks['Полнота прогнозов']=h.result('warn','пропуск')
+        self.assertFalse(h.incident_step(previous,checks,time.time())[1])
+        checks['Sports.ru']=h.result('warn','сбой')
         self.assertTrue(h.incident_step(previous,checks,time.time())[1])
 
     def test_calendar_complete_or_missing(self):

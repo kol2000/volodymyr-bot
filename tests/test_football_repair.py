@@ -12,6 +12,17 @@ from attach_match_album import confirm_caption
 
 
 class FootballRepair(unittest.TestCase):
+    def test_foreign_premier_leagues_and_notice(self):
+        from goal_videos import domestic_broadcast
+        for name in ('Премьер-лига Англия (АПЛ)','Премьер-лига Украины'):
+            self.assertFalse(domestic_broadcast(name))
+        for name in ('Премьер-лига России','Премьер-лига, 15-й тур.','Премьер-лига Россия','РПЛ'):
+            self.assertTrue(domestic_broadcast(name))
+        check=health_monitor.result('warn','Ковентри. Поиск без совпадений — Ренн')
+        check['alert_detail']='Ковентри'
+        _,alerts=health_monitor.incident_step({'Видео голов':dict(count=2)},{'Видео голов':check},3000)
+        self.assertEqual(alerts,['⚠ Видео голов: Ковентри'])
+
     def setUp(self):
         self.record = dict(match_id='s365:123', home='Манчестер Юнайтед', away='Ковентри Сити',
                            competition='Чемпионат Англии', kind='european_league', kickoff=1796482800)

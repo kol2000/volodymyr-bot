@@ -75,7 +75,7 @@ def recent_pending_result(row, now, max_age=RESULT_GRACE_SECONDS):
     return 0 <= elapsed < max_age
 
 
-def recent_unverified_day(row, now):
+def recent_unverified_day(row, now, *, settled_kickoff=None):
     """Exclude a whole dated day; never trust an unverified kickoff hour."""
     if (row.get('schedule_status') not in ('TIMED_UNVERIFIED', 'DISCOVERED')
             or row.get('kickoff_verified') is not False
@@ -96,9 +96,51 @@ def recent_unverified_day(row, now):
             if candidate.tzinfo is None or candidate.astimezone(MOSCOW).date() != day:
                 return False
         start = datetime(day.year, day.month, day.day, tzinfo=MOSCOW)
+        if settled_kickoff is not None:
+            start = datetime.fromtimestamp(settled_kickoff, MOSCOW)
+            if start.date() != day:
+                return False
     except (ValueError,TypeError,KeyError):
         return False
     return day < now.astimezone(MOSCOW).date() and 0 <= (now-start).total_seconds() < 48*3600
+
+
+def settled_recent_fixture(row, now):
+    """Anchor a date-only delay to one locally settled kickoff. Never import its score."""
+    import json
+    from forecast_service import JOURNAL, identity, checksum
+    from forecast_report_selection import select
+    from forecast_weekly import outcome
+    if row.get('schedule_status') != 'DISCOVERED' or not row.get('home') or not row.get('away'):
+        return False
+    try:
+        day = date.fromisoformat(row['date'])
+        if (now.astimezone(MOSCOW).date()-day).days != 2:
+            return False
+        league = row['competition']
+        teams = mapping_module.load_mapping()[league]
+        records = [r for r in select(JOURNAL)
+                   if mapping_module.LEAGUES.get(r['competition']) == league
+                   and datetime.fromtimestamp(r['kickoff'], MOSCOW).date() == day
+                   and mapped_team(teams, r['home']) == row['home']
+                   and mapped_team(teams, r['away']) == row['away']]
+        if len(records) != 1:
+            return False
+        record = records[0]
+        result = json.loads((JOURNAL/'results'/(identity(record)+'.json')).read_text())
+        score = result['score_90']
+        kickoff = record['kickoff']
+        return (result['forecast_sha256'] == checksum(record)
+                and result['match_id'] == record['match_id']
+                and result['competition'] == record['competition']
+                and result.get('verified_kickoff', kickoff) == kickoff
+                and isinstance(score, list) and len(score) == 2
+                and all(type(v) is int and 0 <= v <= 30 for v in score)
+                and result['actual'] == outcome(score)
+                and kickoff <= result['checked'] <= now.timestamp()
+                and recent_unverified_day(row, now, settled_kickoff=kickoff))
+    except (OSError, KeyError, TypeError, ValueError, RuntimeError):
+        return False
 
 
 def training_cutoff(info, now):
@@ -110,6 +152,7 @@ def training_cutoff(info, now):
             or not info['unresolved']):
         raise V8Unavailable('League history has unresolved integrity issues')
     if not all(recent_pending_result(row, now, max_age=48*3600) or recent_unverified_day(row, now)
+               or settled_recent_fixture(row, now)
                for row in info['unresolved']):
         raise V8Unavailable('League results missing beyond bounded delay or invalid')
     cutoff = min(date.fromisoformat(row['date']) for row in info['unresolved'])
@@ -187,6 +230,15 @@ def supported_source_match(match, now):
                 and 0 <= now.timestamp() - checked <= 900)
 
 
+def mapped_team(teams, name):
+    direct = teams.get(soccer.identity(name))
+    if direct:
+        return direct
+    aliases = {team for key, team in teams.items()
+               if soccer.live_identity(key) == soccer.live_identity(name)}
+    return next(iter(aliases)) if len(aliases) == 1 else None
+
+
 def calculate_match(match, now=None):
     """Calculate one V8 research forecast.
 
@@ -256,13 +308,8 @@ def calculate_match(match, now=None):
 
     mapping = mapping_module.load_mapping()
 
-    home = mapping[league].get(
-        soccer.identity(match.home)
-    )
-
-    away = mapping[league].get(
-        soccer.identity(match.away)
-    )
+    home = mapped_team(mapping[league], match.home)
+    away = mapped_team(mapping[league], match.away)
 
     if not home or not away:
         raise V8Unavailable(
