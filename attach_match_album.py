@@ -205,6 +205,24 @@ def unique_selections(selected):
     return list(result.values())
 
 
+def album_final(selection):
+    """A final montage needs the verified final score, never a reconstructed timeline."""
+    from live_football import FootballError
+    try:
+        return refresh_match(selection)
+    except FootballError as error:
+        if (str(error)!='sports_inconsistent_score_timeline'
+                or not selection.get('id','').startswith('sports:')
+                or selection.get('status')!='finished'):
+            raise
+        from espn_finals import final
+        match=final(dict(selection,match_id=selection['id'],kind='european_league'))
+        if (match.status!='finished' or match.kickoff!=selection['kickoff']
+                or (match.home_score,match.away_score)!=(selection['home_score'],selection['away_score'])):
+            raise AttachError('ESPN не подтвердил сохранённый итог матча.')
+        return match
+
+
 def run(args):
     if not re.fullmatch(r'(?:'+'|'.join(CHANNELS)+r')/[1-9]\d{0,11}', args.source):
         raise AttachError('Некорректный источник.')
@@ -218,7 +236,7 @@ def run(args):
         raise AttachError('Матч не определён однозначно.')
     selection = dict(matches[0])
     selection['clock'] = datetime.fromtimestamp(selection['kickoff'], MOSCOW).strftime('%H:%M')
-    match = refresh_match(selection)
+    match = album_final(selection)
     if match.status != 'finished' or excluded_competition(match.competition):
         raise AttachError('Матч не завершён или турнир исключён.')
     score = (match.home_score, match.away_score)
@@ -294,18 +312,29 @@ def render_and_attach(args, match, selection, score, items, original, output_dir
         path = output_dir / f'source-{index}.mp4'
         data = download_album_clip(url, f'{channel}/{post_id}')
         digest = hashlib.sha256(data).hexdigest()
+        if digest in hashes and getattr(args,'unique_clips',False):
+            continue
         if digest in hashes:
             raise DuplicateClip('В альбоме повторяется один и тот же ролик.')
         hashes.add(digest)
         path.write_bytes(data)
         paths.append(path)
         print(f'Получен ролик {channel}/{post_id}', flush=True)
+    if getattr(args,'unique_clips',None) and len(paths)!=args.unique_clips:
+        raise AttachError('Число уникальных роликов изменилось.')
+    if len(paths)!=len(items):
+        if len(paths)<2 or len(items)!=sum(score):
+            raise AttachError('Нельзя подтвердить состав неполной нарезки.')
+        noun='ролика' if len(paths)<5 else 'роликов'
+        caption=original+f'\n\nНеполная нарезка · {len(paths)} {noun}\nhttps://t.me/'+args.source
+        if len(caption.encode('utf-16-le'))//2 > 1024:
+            raise AttachError('Итоговая подпись слишком длинная.')
     output = output_dir / 'joined.mp4'
     durations, actual = join_videos(paths, output, ffmpeg)
     print(f'Склейка проверена: {durations} -> {actual:.2f} сек., {output.stat().st_size/1048576:.2f} МБ', flush=True)
     if not args.apply:
         return
-    fresh = refresh_match(selection)
+    fresh = album_final(selection)
     if fresh.status != 'finished' or (fresh.home_score, fresh.away_score) != score:
         raise AttachError('Итог матча изменился.')
     telegram = connected_telegram(CONFIG)
@@ -462,8 +491,11 @@ if __name__ == '__main__':
     parser.add_argument('--message-id', type=int)
     parser.add_argument('--source')
     parser.add_argument('--apply', action='store_true')
+    parser.add_argument('--unique-clips', type=int,choices=range(2,10),help='Только вручную, ожидаемое количество роликов после удаления дублей')
     try:
         args = parser.parse_args()
+        if args.auto and args.unique_clips:
+            parser.error('Неполная нарезка доступна только вручную.')
         # Linux VM: serialize manual and automatic runs before downloading or editing.
         import fcntl
         with (STATE / 'match-albums.lock').open('a') as lock:

@@ -153,6 +153,35 @@ class HistoricalAlbumTests(unittest.TestCase):
 
 
 class JoinIntegrationTests(unittest.TestCase):
+    def test_album_only_requires_exact_independent_final(self):
+        from attach_match_album import album_final
+        from live_football import FootballError
+        row=dict(id='sports:123',status='finished',kickoff=100,home_score=0,away_score=6)
+        with patch('attach_match_album.refresh_match',side_effect=FootballError('sports_inconsistent_score_timeline')),patch('espn_finals.final') as final:
+            final.return_value=SimpleNamespace(**row)
+            self.assertEqual(album_final(row).away_score,6)
+            for change in (dict(kickoff=101),dict(away_score=5),dict(status='live')):
+                final.return_value=SimpleNamespace(**dict(row,**change))
+                with self.assertRaises(AttachError):album_final(row)
+            with self.assertRaises(FootballError):album_final(dict(row,status='live'))
+
+    def test_partial_album_requires_manual_count(self):
+        with tempfile.TemporaryDirectory() as tmp, patch('attach_match_album.download_album_clip',side_effect=lambda url,src:url.encode()),patch('attach_match_album.join_videos') as join:
+            args=SimpleNamespace(source='idmanvideo/123',apply=False)
+            def render():
+                render_and_attach(args,None,{},(0,3),[(123,'x'),(124,'x'),(125,'y')],'final',Path(tmp),'ffmpeg')
+            with self.assertRaises(AttachError):render()
+            args.unique_clips=3
+            with self.assertRaises(AttachError):render()
+            def fake_join(paths,output,ffmpeg):
+                self.assertEqual([p.read_bytes() for p in paths],[b'x',b'y'])
+                output.write_bytes(b'joined')
+                return [1,1],2
+            args.unique_clips=2
+            join.side_effect=fake_join
+            render()
+            join.assert_called_once()
+
     def test_different_sizes_missing_audio_order_and_duration(self):
         try:
             import imageio_ffmpeg

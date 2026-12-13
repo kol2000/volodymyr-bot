@@ -376,8 +376,9 @@ def backup_health():
 def incident_step(previous,checks,now):
     updated={};notices=[]
     for name,value in checks.items():
-        if name=='Soccer365' and (value['status']=='unknown' or
-                all(checks.get(k,{}).get('status')=='ok' for k in ('ФНК','Sports.ru'))):
+        # A passive source is panel-only. Coverage, freshness and outages
+        # have their own incidents even when the FNK front page is empty.
+        if name=='Soccer365':
             continue
         old=previous.get(name,{})
         bad=value['status'] in ('warn','error')
