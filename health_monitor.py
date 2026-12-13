@@ -120,11 +120,13 @@ def video_jobs():
                             SELECT a.error FROM match_album_checks a JOIN messages m USING(chat_id,message_id)
                             WHERE a.chat_id=? AND m.human=0 AND m.timestamp BETWEEN ? AND ?
                             AND instr(coalesce(m.body,m.text),?)>0
-                            AND a.error IN ('DuplicateClip','sports_inconsistent_score_timeline')
+                            AND a.error IN ('DuplicateClip','sports_inconsistent_score_timeline','FootballError')
                             ORDER BY a.retry_at DESC LIMIT 1""",
                             (chat,p['kickoff'],p['kickoff']+21600,label+' · ')).fetchone()
                         if issue:
-                            cause='повтор ролика в альбоме' if issue[0]=='DuplicateClip' else 'противоречие в хронологии Sports.ru'
+                            cause={'DuplicateClip':'повтор ролика в альбоме',
+                                   'sports_inconsistent_score_timeline':'противоречие в хронологии Sports.ru',
+                                   'FootballError':'не удалось проверить данные матча'}[issue[0]]
                             album_errors.append(f'{label} — {cause}')
                             continue
                     if p.get('competition') and {'detail','final_checked'}<=diagnostics:

@@ -114,6 +114,19 @@ class FootballRepair(unittest.TestCase):
             league('Лига 1 Франция')
             self.assertEqual(health_monitor.video_jobs()['status'],'ok')
             self.assertIn('Ницца',health_monitor.video_jobs()['detail'])
+            db.executescript("""
+                CREATE TABLE messages(chat_id,message_id,human,timestamp,body,text);
+                CREATE TABLE match_album_checks(chat_id,message_id,error,retry_at);
+                INSERT INTO messages VALUES(1,3,0,7000,'Ницца — Ланс · 1:2',NULL);
+                INSERT INTO match_album_checks VALUES(1,3,'FootballError',7600);
+            """)
+            for code,reason in [('FootballError','проверить данные'),('DuplicateClip','повтор ролика'),
+                                ('sports_inconsistent_score_timeline','хронологии Sports.ru')]:
+                db.execute('UPDATE match_album_checks SET error=?',(code,))
+                report=health_monitor.video_jobs()
+                self.assertEqual(report['status'],'warn')
+                self.assertIn(reason,report['alert_detail'])
+            db.execute('DELETE FROM match_album_checks')
             league('Кубок России')
             self.assertEqual(health_monitor.video_jobs()['status'],'warn')
             league('Лига 1 Франция')
