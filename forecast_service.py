@@ -530,6 +530,28 @@ def identity(record):
     return base
 
 
+def saved_for_fixture(match, family, now):
+    """Reuse a verified pre-match forecast before asking the model for fresh data."""
+    from forecast_report_selection import select
+    from soccer365_football import live_identity
+    if match.status != 'scheduled' or match.kickoff <= now:
+        return None
+    pair = (live_identity(match.home), live_identity(match.away))
+    candidates = []
+    for row in select(JOURNAL):
+        if model_family(row) != family:
+            continue
+        same = (row['kickoff'] == match.kickoff and row['competition'] == match.competition
+                and (live_identity(row['home']), live_identity(row['away'])) == pair)
+        if row['match_id'] == match.id and not same:
+            return None
+        if same and row['created'] <= now:
+            candidates.append(row)
+    if len(candidates) == 1:
+        return candidates[0]
+    return None
+
+
 def register(record, folder=JOURNAL):
     validate(record)
     if time.time() >= record["kickoff"]: raise ValueError("registration after kickoff")

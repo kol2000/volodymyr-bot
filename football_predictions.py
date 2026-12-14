@@ -369,7 +369,7 @@ class Predictions:
         from football_forecast_router import (
             supported, family_for_competition,
         )
-        from forecast_service import build, render, register
+        from forecast_service import build, render, register, saved_for_fixture
 
         if supported(match):
 
@@ -379,6 +379,10 @@ class Predictions:
 
             try:
 
+                saved = saved_for_fixture(match, family, self.clock())
+                if saved is not None:
+                    v8log.info("BUBUS_SAVED_FORECAST model=%s match=%s", family, match.id)
+                    return render(saved)
                 forecast = build(self, match)
                 forecast = register(forecast)
 
