@@ -49,6 +49,13 @@ def report(folder):
 
 def fetch_result(record):
     failure = None
+    if (record['kind']=='national' and record.get('competition')=='Товарищеские матчи (сборные)'
+            and record['match_id'].startswith('s365:')):
+        from espn_finals import final
+        try:
+            return final(record)
+        except (FootballError,OSError,ValueError):
+            return primary_result(record)
     lookups = (primary_result, reserve_lookup)
     if record['kind']=='european_league' and record['match_id'].startswith('s365:'):
         lookups = (reserve_lookup,)

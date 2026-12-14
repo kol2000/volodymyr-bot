@@ -6,7 +6,7 @@ import unicodedata
 import urllib.request
 from datetime import datetime, timezone
 
-from live_football import FootballError, Match
+from live_football import FootballError, Match, Goal
 from soccer365_football import live_identity
 from sports_identity import competition_key
 
@@ -78,13 +78,53 @@ def confirms_correction(match, fetch=scoreboard):
             and (match.home_score,match.away_score)==(other.home_score,other.away_score))
 
 
+def country_names(team):
+    from national_team_names import NATIONAL_NAMES, NATIONAL_CANONICAL
+    key=NATIONAL_CANONICAL.get(team.casefold(),team.casefold())
+    names={normalized(n) for n in NATIONAL_NAMES.get(key,()) if n.isascii()}-{''}
+    if not names:
+        raise FootballError('espn_unknown_country')
+    return names
+
+
+def regulation_goals(event, fixture, sides, scores):
+    if event['status']['period']!=2:
+        raise FootballError('espn_not_regulation')
+    ids=[sides[k]['team']['id'] for k in ('home','away')]
+    if not all(ids) or ids[0]==ids[1]:
+        raise FootballError('espn_invalid_sides')
+    goals=[]
+    running=[0,0]
+    for item in fixture['details']:
+        if item.get('shootout'):
+            raise FootballError('espn_shootout')
+        if not item.get('scoringPlay'):
+            continue
+        clock=re.fullmatch(r"(\d{1,2})'(?:\+(\d{1,2})')?",item['clock']['displayValue'])
+        if not clock or not 1<=int(clock[1])<=90 or item['scoreValue']!=1:
+            raise FootballError('espn_goal_unverified')
+        running[ids.index(item['team']['id'])]+=1
+        minute=clock[1]+('+'+clock[2] if clock[2] else '')+'′'
+        player=item['athletesInvolved'][0]['displayName']
+        kind='own-goal' if item.get('ownGoal') else 'penalty-goal' if item.get('penaltyKick') else 'goal'
+        goals.append(Goal(f"espn:{event['id']}:{len(goals)+1}",tuple(running),minute,player,kind,''))
+    if running!=list(map(int,scores)):
+        raise FootballError('espn_incomplete_goals')
+    return tuple(goals)
+
+
 def _verified_score(record, fetch, *, live):
+    friendly=(not live and record['kind']=='national' and record['competition']=='Товарищеские матчи (сборные)')
     league = LEAGUES.get(competition_key(record['competition']))
-    if not league or record['kind'] != 'european_league':
+    if friendly:
+        slug='fifa.friendly'
+        home,away=[country_names(record[k]) for k in ('home','away')]
+    elif not league or record['kind'] != 'european_league':
         raise FootballError('espn_unsupported')
-    slug, mapping = league
+    else:
+        slug, mapping = league
+        home, away = [aliases(mapping, record[key]) for key in ('home', 'away')]
     day = datetime.fromtimestamp(record['kickoff'], timezone.utc).strftime('%Y%m%d')
-    home, away = [aliases(mapping, record[key]) for key in ('home', 'away')]
     if home & away:
         raise FootballError('espn_ambiguous_names')
     try:
@@ -117,9 +157,12 @@ def _verified_score(record, fetch, *, live):
         scores = [sides[s]['score'] for s in ('home','away')]
         if not all(re.fullmatch(r'\d{1,2}', x) and int(x) <= 30 for x in scores):
             raise FootballError('espn_score')
+        if friendly and kick.timestamp()!=record['kickoff']:
+            raise FootballError('espn_wrong_kickoff')
+        goals=regulation_goals(event,event['competitions'][0],sides,scores) if friendly else ()
     except (ValueError, KeyError, TypeError, IndexError, AttributeError) as exc:
         raise FootballError('espn_unverified') from exc
     return Match(record['match_id'], record['competition'], record['home'], record['away'],
                  kick.timestamp(), 'live' if live else 'finished', status['name'] if live else 'FT', *map(int, scores),
                  'https://www.espn.com/soccer/match/_/gameId/' + event['id'],
-                 source='ESPN', checked=time.time())
+                 source='ESPN', checked=time.time(), goals=goals)
