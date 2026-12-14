@@ -12,6 +12,9 @@ import csv
 import hashlib
 import io
 import json
+import os
+import tempfile
+import time
 import sys
 
 from collections import Counter
@@ -453,6 +456,44 @@ def save_snapshot(result):
     print("SHA256:", digest)
 
 
+def recent_snapshot(now):
+    """Only reuse a successful scheduled run with intact evidence."""
+    try:
+        stamp = json.loads((BASE / "last_success.json").read_text())
+        if not 0 <= now - stamp["checked"] < 360:
+            return False
+        digest = stamp["sha256"]
+        if not isinstance(digest, str) or len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
+            return False
+        manifest = json.loads((SNAPSHOTS / (digest + ".json")).read_text())
+        return (manifest["results_sha256"] == digest
+                and manifest["source_url"] == source.URL
+                and manifest["reference_sha256"] == hashlib.sha256(REFERENCE.read_bytes()).hexdigest()
+                and hashlib.sha256((SNAPSHOTS / (digest + ".csv")).read_bytes()).hexdigest() == digest)
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+def scheduled_update():
+    if recent_snapshot(time.time()):
+        print("RPL: повторный запуск использует проверенный снимок моложе 6 минут")
+        return
+    # Keep the same systemd job alive so Requires=update does not cancel verify.
+    for delay in (90, 240, 480, None):
+        try:
+            result = fetch_and_compare()
+            break
+        except Exception as error:
+            if delay is None or not source.temporary_failure(error):
+                raise
+            print(f"RPL: временный сбой сети, повтор через {delay} с", flush=True)
+            time.sleep(delay)
+    save_snapshot(result)
+    with tempfile.NamedTemporaryFile(mode="w", dir=BASE, delete=False) as tmp:
+        json.dump(dict(checked=time.time(), sha256=result["sha256"]), tmp)
+    os.replace(tmp.name, BASE / "last_success.json")
+
+
 def main():
 
     parser = argparse.ArgumentParser()
@@ -464,6 +505,10 @@ def main():
     )
 
     args = parser.parse_args()
+
+    if args.write and os.environ.get("BUBUS_RPL_SCHEDULED") == "1":
+        scheduled_update()
+        return
 
     result = fetch_and_compare()
 

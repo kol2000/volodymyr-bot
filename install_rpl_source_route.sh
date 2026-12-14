@@ -14,7 +14,7 @@ After=network-online.target
 [Service]
 Type=oneshot
 ExecStart=/usr/bin/python3 /usr/local/bin/bubus-rpl-route.py
-TimeoutStartSec=90
+TimeoutStartSec=420
 EOF
 cat > /etc/systemd/system/bubus-rpl-route.timer <<'EOF'
 [Unit]

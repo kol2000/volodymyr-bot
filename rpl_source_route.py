@@ -48,6 +48,10 @@ def apply():
    if rows and not all(owned(r) for r in rows):raise RuntimeError('Conflicting host route')
    if not rows:
     run('route','add',ip+'/32','via',GATEWAY,'dev',DEVICE);added.append(ip)
+  # Ownership was verified above. Only a new or repaired route needs a TLS probe.
+  if values==old and not added:
+   print('RPL host routes unchanged; ownership verified')
+   return
   request=urllib.request.Request('https://'+HOST+'/kalendar/',headers={'User-Agent':'Mozilla/5.0 Bubus-RPL/1.0'})
   probe(request)
  except Exception:
@@ -62,4 +66,15 @@ def apply():
  tmp=STATE.with_suffix('.tmp');tmp.write_text(json.dumps(values));tmp.replace(STATE)
  print('RPL direct route verified; addresses:',len(values))
 
-if __name__=='__main__':apply()
+def refresh():
+ # Each failed probe rolls back before the next DNS lookup.
+ for delay in (60,150,None):
+  try:
+   return apply()
+  except (TimeoutError,ConnectionError,urllib.error.URLError,socket.gaierror) as exc:
+   cause=getattr(exc,'reason',exc)
+   if delay is None or not (isinstance(cause,(TimeoutError,ConnectionError)) or
+                            isinstance(cause,socket.gaierror) and cause.errno==socket.EAI_AGAIN):raise
+   time.sleep(delay)
+
+if __name__=='__main__':refresh()
