@@ -6,6 +6,15 @@ from safe_recovery import allowed,UNITS
 
 
 class HealthTests(unittest.TestCase):
+    def test_calendar_failure_is_not_forecast_timer_failure(self):
+        def systemctl(*args):
+            if 'list-units' in args:return 'bubus-laliga-calendar.service loaded failed failed Calendar'
+            if 'Result' in args:return 'success'
+            return str(int(float(Path('/proc/uptime').read_text().split()[0])*1e6))
+        with patch.object(h,'unit',return_value='active'),patch.object(h,'command',side_effect=systemctl):
+            self.assertEqual(h.forecasts()['status'],'ok')
+            self.assertIn('laliga',h.background_services()['detail'])
+
     def test_sports_short_names_do_not_trigger_page_lookup(self):
         row=dict(home='Ипсвич',away='Ньюкасл',competition='Чемпионат Англии')
         known={('european_league','ипсвич','ньюкасл')}

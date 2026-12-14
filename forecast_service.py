@@ -380,10 +380,6 @@ def national_estimate(home, away, cutoff, db=None):
 
 
 def render(record):
-    return _render(record)
-
-
-def _render(record):
     from common import HTMLMessage,bubus_spelling
     from live_football import MOSCOW
     validate(record)

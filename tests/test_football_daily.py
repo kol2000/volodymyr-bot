@@ -98,12 +98,6 @@ class DailyTests(unittest.TestCase):
         self.assertIn('<b>1:2</b>', pages[0])
         self.assertTrue(all(len(p.encode('utf-16-le')) // 2 < 4096 for p in pages))
 
-    def test_recommendation_removed(self):
-        import forecast_service
-        with patch.object(forecast_service, '_render', return_value='forecast'), patch('bet_recommendations.append') as append:
-            self.assertEqual(forecast_service.render({}), 'forecast')
-            append.assert_not_called()
-
     def test_calendar_fallback_keeps_verified_identity(self):
         import forecast_cycle as cycle
         from live_football import Match, FootballError

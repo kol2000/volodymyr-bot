@@ -17,8 +17,7 @@ import re
 import shutil
 import tempfile
 import urllib.request
-import urllib.error
-import time
+from calendar_retry import fetch_with_retry
 
 from datetime import datetime, timezone
 from pathlib import Path
@@ -61,18 +60,7 @@ def source_url():
 
 
 def download():
-    for delay in (3, 10, None):
-        try:
-            return _download_once()
-        except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
-            if isinstance(error, urllib.error.HTTPError):
-                transient = error.code in (502,503,504) and not (error.headers or {}).get('Retry-After')
-            else:
-                transient = isinstance(getattr(error,'reason',error), (TimeoutError,ConnectionError))
-            if not transient or delay is None:
-                raise
-            print(f'Serie A: временный сбой соединения, повтор через {delay} с', flush=True)
-            time.sleep(delay)
+    return fetch_with_retry('Serie A', _download_once)
 
 
 def _download_once():

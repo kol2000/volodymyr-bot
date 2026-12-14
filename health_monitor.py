@@ -10,7 +10,7 @@ from health_metrics import atomic
 
 HEALTH=STATE/'health'
 BACKUPS=STATE/'health_backups'
-TIMERS=('bubus-forecast-cycle.timer','bubus-forecast-weekly.timer','bubus-chat-awards.timer','bubus-chat-memory.timer','bubus-expansion-refresh.timer')
+TIMERS=('bubus-forecast-cycle.timer','bubus-forecast-weekly.timer','bubus-forecast-daily.timer','bubus-forecast-bingo.timer','bubus-expansion-refresh.timer')
 
 
 def result(status,detail):return dict(status=status,detail=detail,checked=time.time())
@@ -316,16 +316,23 @@ def youtube_health():
 
 def forecasts():
     missing=[n for n in TIMERS if unit(n)!='active']
-    last=command('systemctl','show','bubus-forecast-cycle.service','-p','ExecMainExitTimestamp','--value')
     timestamp=command('systemctl','show','bubus-forecast-cycle.service','-p','ExecMainExitTimestampMonotonic','--value')
     uptime=float(Path('/proc/uptime').read_text().split()[0])
     age=uptime-int(timestamp or 0)/1e6
     status=command('systemctl','show','bubus-forecast-cycle.service','-p','Result','--value')
     good=not missing and status=='success' and age<3*3600
+    summary=f'Последний цикл {status}, {int(age/60)} мин назад'
+    if missing:summary+=' · неактивны '+', '.join(missing)
+    return result('ok' if good else 'warn',summary)
+
+
+def background_services():
     failed=command('systemctl','list-units','--state=failed','--no-legend','--plain').splitlines()
-    legacy=[line.split()[0] for line in failed if line.startswith('bubus-') and 'forecast-cycle' not in line]
-    summary=f'Неактивные таймеры: {len(missing)}; цикл {status}, {int(age/60)} мин назад; упавшие службы: {len(legacy)}; {", ".join(legacy) or "нет"}'
-    return result('warn' if not good or legacy else 'ok',summary)
+    issues=[line.split()[0] for line in failed if line.startswith('bubus-')
+            and line.split()[0]!='bubus-forecast-cycle.service']
+    for timer in ('bubus-chat-awards.timer','bubus-chat-memory.timer'):
+        if unit(timer)!='active' and timer not in issues:issues.append(timer)
+    return result('warn' if issues else 'ok', 'Требуют проверки — '+', '.join(issues) if issues else 'Сбоев нет')
 
 
 def backup():
@@ -400,6 +407,7 @@ def run(write=False,deep=False):
     check('Бот',lambda:result('ok' if unit('volodymyr-bot')=='active' else 'error','Служба '+unit('volodymyr-bot')))
     check('Сервер',server);check('Telegram API',lambda:telegram_health(client));check('Telegram Desktop',desktop)
     check('Видео голов',video_jobs);check('Таймеры прогнозов',forecasts)
+    check('Фоновые службы',background_services)
     check('Результаты прогнозов',outcome_coverage)
     check('Свежесть трансляций',live_coverage)
     check('YouTube РПЛ',youtube_health)

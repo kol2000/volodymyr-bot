@@ -50,13 +50,27 @@ class Friendly(unittest.TestCase):
 
 
 class Calendar(unittest.TestCase):
-    @patch.object(serie.time,'sleep')
+    @patch('calendar_retry.time.sleep')
+    def test_retry_only_failed_laliga_page(self,sleep):
+        import football_europe_laliga_season_v1 as liga
+        offsets=[]
+        def page(key,offset):
+            offsets.append(offset)
+            if offsets==[0,100]:
+                raise HTTPError('url',502,'',{},None)
+            return dict(total=380,matches=[dict(id=i) for i in range(offset,min(offset+100,380))])
+        with patch.object(liga,'get_key',return_value='test'),patch.object(liga,'fetch_page',page):
+            self.assertEqual(len(liga.download()[1]),380)
+        self.assertEqual(offsets,[0,100,100,200,300])
+        sleep.assert_called_once_with(3)
+
+    @patch('calendar_retry.time.sleep')
     def test_temporary_timeout(self,sleep):
         with patch.object(serie,'_download_once',side_effect=[URLError(TimeoutError()),b'ok']):
             self.assertEqual(serie.download(),b'ok')
         sleep.assert_called_once_with(3)
 
-    @patch.object(serie.time,'sleep')
+    @patch('calendar_retry.time.sleep')
     def test_bounded_and_no_retry_on_invalid(self,sleep):
         for error,num in [(TimeoutError(),3),(ValueError(),1),(HTTPError('url',403,'',{},None),1)]:
             with patch.object(serie,'_download_once',side_effect=error) as call:

@@ -21,6 +21,7 @@ from pathlib import Path
 
 from football_europe_laliga_api_audit_v1 import get_key
 from football_europe_laliga_season_audit_v1 import fetch_page
+from calendar_retry import fetch_with_retry
 
 import football_europe_laliga_calendar_v1 as v1
 import football_europe_laliga_calendar_v2 as v2
@@ -53,7 +54,7 @@ def download():
 
     for offset in OFFSETS:
 
-        response = fetch_page(key, offset)
+        response = fetch_with_retry('LaLiga', fetch_page, key, offset)
 
         if response.get("total") != 380:
             raise RuntimeError(
