@@ -162,7 +162,8 @@ def load_csv_teams(league):
     }
 
 
-def load_bridge():
+def load_bridge(leagues=None):
+    leagues = adapter.select_leagues(leagues)
 
     mapping = json.loads(
         MAPPING.read_text(encoding="utf-8")
@@ -172,7 +173,8 @@ def load_bridge():
 
     all_ids = set()
 
-    for league, expected in LEAGUES.items():
+    for league in leagues:
+        expected = LEAGUES[league]
 
         archive, manifest, calendar = (
             adapter.load_archive(league)
@@ -298,7 +300,7 @@ def load_bridge():
 
     require(
         sum(len(x) for x in bridge.values())
-        == 96,
+        == sum(LEAGUES[l] for l in leagues),
         "Global team bridge count mismatch",
     )
 

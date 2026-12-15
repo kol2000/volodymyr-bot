@@ -80,145 +80,68 @@ def read_json(path):
     )
 
 
-def load_archive(league):
+def _calendar_candidate(league, path):
+    import hashlib
+    from datetime import timezone
+    manifest = read_json(path / "manifest.json")
+    raw = (path / "calendar.json").read_bytes()
+    calendar = json.loads(raw)
+    require(isinstance(manifest, dict) and isinstance(calendar, dict), "invalid root")
+    code = {"EPL": "E0", "LaLiga": "SP1", "SerieA": "IT1",
+            "Bundesliga": "DE1", "Ligue1": "ligue1"}[league]
+    require(manifest.get("schema") == f"bubus-{DIRECTORIES[league]}-season-archive-v1"
+            and manifest.get("content_id", manifest.get("calendar_id")) == path.name,
+            "invalid manifest or archive ID")
+    require(calendar.get("schema") == EXPECTED_SCHEMAS[league]
+            and calendar.get("competition") == code and calendar.get("season") == "2026-27"
+            and manifest.get("competition", code) == code
+            and manifest.get("season", "2026-27") == "2026-27", "wrong season or league")
+    if league in ("SerieA", "Bundesliga", "Ligue1"):
+        digest = (manifest["files"]["calendar.json"]["sha256"] if league == "Ligue1"
+                  else manifest["calendar_sha256"])
+        require(hashlib.sha256(raw).hexdigest() == digest, "calendar checksum mismatch")
+    rows = calendar["matches"]
+    require(isinstance(rows, list) and len(rows) == EXPECTED[league], "invalid match count")
+    pairs = set()
+    for row in rows:
+        normalize_match(league, row)
+        pairs.add((row["home"], row["away"]))
+    teams = {home for home, away in pairs}
+    require(pairs == {(h, a) for h in teams for a in teams if h != a}
+            and len(pairs) == len(rows), "incomplete fixture pairs")
+    # Original Ligue1 archive has no acquisition time. Never use filesystem mtime.
+    stamp = manifest.get("fetched_utc")
+    if stamp is None and league == "Ligue1":
+        fetched = datetime.min.replace(tzinfo=timezone.utc)
+    else:
+        fetched = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+        require(fetched.tzinfo is not None, "timezone missing")
+        fetched = fetched.astimezone(timezone.utc)
+    return fetched, path, manifest, calendar
 
-    directory = (
-        BASE
-        / (DIRECTORIES[league] + "_season")
-    )
 
-    require(
-        directory.is_dir(),
-        f"{league}: archive directory missing",
-    )
-
-    archives = sorted(
-        path
-        for path in directory.iterdir()
-        if path.is_dir()
-        and not path.name.startswith(".")
-    )
-
-    require(
-        bool(archives),
-        f"{league}: no calendar archives",
-    )
-
-    if league == "LaLiga":
-
-        from datetime import timezone
-
-        candidates = []
-
-        seen_timestamps = set()
-
-        for path in archives:
-
-            manifest = read_json(
-                path / "manifest.json"
-            )
-
-            calendar = read_json(
-                path / "calendar.json"
-            )
-
-            require(
-                manifest.get("schema")
-                == "bubus-laliga-season-archive-v1",
-                "LaLiga: invalid archive manifest",
-            )
-
-            require(
-                manifest.get("content_id") == path.name,
-                "LaLiga: archive content ID mismatch",
-            )
-
-            require(
-                calendar.get("schema")
-                == EXPECTED_SCHEMAS[league],
-                "LaLiga: invalid calendar schema",
-            )
-
-            require(
-                isinstance(calendar.get("matches"), list)
-                and len(calendar["matches"]) == EXPECTED[league],
-                "LaLiga: invalid match count",
-            )
-
-            fetched = datetime.fromisoformat(
-                manifest["fetched_utc"].replace(
-                    "Z", "+00:00"
-                )
-            )
-
-            require(
-                fetched.tzinfo is not None,
-                "LaLiga: timezone missing",
-            )
-
-            fetched = fetched.astimezone(timezone.utc)
-
-            require(
-                fetched not in seen_timestamps,
-                "LaLiga: duplicate archive timestamps",
-            )
-
-            seen_timestamps.add(fetched)
-
-            candidates.append((
-                fetched,
-                path,
-                manifest,
-                calendar,
-            ))
-
-        _, archive, manifest, calendar = max(
-            candidates,
-            key=lambda item: item[0],
-        )
-
-        return archive, manifest, calendar
-
-    # Existing strict behavior for other leagues.
-    require(
-        len(archives) == 1,
-        f"{league}: expected exactly one archive",
-    )
-
-    archive = archives[0]
-
-    calendar = read_json(
-        archive / "calendar.json"
-    )
-
-    manifest = read_json(
-        archive / "manifest.json"
-    )
-
-    require(
-        isinstance(calendar, dict),
-        f"{league}: invalid calendar root",
-    )
-
-    require(
-        calendar.get("schema")
-        == EXPECTED_SCHEMAS[league],
-        f"{league}: unexpected schema",
-    )
-
-    matches = calendar.get("matches")
-
-    require(
-        isinstance(matches, list),
-        f"{league}: matches must be a list",
-    )
-
-    require(
-        len(matches) == EXPECTED[league],
-        f"{league}: unexpected match count",
-    )
-
-    return archive, manifest, calendar
+def load_archive(league, *, cutoff=None):
+    import logging
+    from datetime import timezone
+    limit = cutoff or datetime.now(timezone.utc)
+    require(limit.tzinfo is not None, "timezone missing")
+    directory = BASE / (DIRECTORIES[league] + "_season")
+    candidates = []
+    for path in directory.iterdir():
+        if not path.is_dir() or path.name.startswith(".") or path.is_symlink():
+            continue
+        try:
+            item = _calendar_candidate(league, path)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, RuntimeError, OverflowError) as exc:
+            logging.getLogger(__name__).warning("Rejected %s archive %s: %s", league, path.name, exc)
+            continue
+        if item[0] <= limit:
+            candidates.append(item)
+    require(candidates, f"{league}: no valid calendar archive")
+    latest = max(candidates, key=lambda item: item[0])
+    require(sum(item[0] == latest[0] for item in candidates) == 1,
+            f"{league}: ambiguous latest calendar")
+    return latest[1:]
 
 def normalize_match(league, row):
 

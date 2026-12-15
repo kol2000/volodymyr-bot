@@ -113,7 +113,7 @@ def build_context(as_of=None, season_data=None, leagues=None, include_today=Fals
     # 2. Team Bridge
     # ---------------------------------------
 
-    bridge = bridge_module.load_bridge()
+    bridge = bridge_module.load_bridge(leagues)
 
     def team_id(league, name):
 

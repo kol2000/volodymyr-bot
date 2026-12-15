@@ -118,7 +118,7 @@ def settled_recent_fixture(row, now):
         if (now.astimezone(MOSCOW).date()-day).days != 2:
             return False
         league = row['competition']
-        teams = mapping_module.load_mapping()[league]
+        teams = mapping_module.load_mapping((league,))[league]
         records = [r for r in select(JOURNAL)
                    if mapping_module.LEAGUES.get(r['competition']) == league
                    and datetime.fromtimestamp(r['kickoff'], MOSCOW).date() == day
@@ -306,7 +306,7 @@ def calculate_match(match, now=None):
             "Competition is not supported by V8"
         )
 
-    mapping = mapping_module.load_mapping()
+    mapping = mapping_module.load_mapping((league,))
 
     home = mapped_team(mapping[league], match.home)
     away = mapped_team(mapping[league], match.away)

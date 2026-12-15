@@ -115,7 +115,7 @@ def main():
 
     now = datetime.now(timezone.utc)
 
-    mapping = load_mapping()["Bundesliga"]
+    mapping = load_mapping(("Bundesliga",))["Bundesliga"]
 
     observations = read_observations()
 

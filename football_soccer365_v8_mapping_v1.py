@@ -142,13 +142,14 @@ RAW_MAPPING = {
 }
 
 
-def load_mapping():
+def load_mapping(leagues=None):
     """Validate explicit names against the V8 team bridge."""
 
-    bridge = bridge_module.load_bridge()
+    bridge = bridge_module.load_bridge(leagues)
     result = {}
 
-    for league, raw in RAW_MAPPING.items():
+    for league in bridge:
+        raw = RAW_MAPPING[league]
 
         mapping = {}
 
@@ -185,8 +186,8 @@ def load_mapping():
 
         result[league] = mapping
 
-    if sum(len(x) for x in result.values()) != 96:
-        raise RuntimeError("Expected 96 mapped teams")
+    if sum(map(len, result.values())) != sum(bridge_module.LEAGUES[l] for l in bridge):
+        raise RuntimeError("Incomplete team mapping")
 
     return result
 
