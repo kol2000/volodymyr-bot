@@ -9,6 +9,7 @@ from live_football import MOSCOW
 from forecast_service import JOURNAL, checksum, identity, read_observation, write_once
 
 LABELS = {'european_league': 'Европейские чемпионаты', 'rpl': 'РПЛ',
+          'domestic_cup': 'Национальные кубки Европы',
           'russian_cup': 'Кубок России', 'national': 'Сборные',
           'champions_league': 'Лига чемпионов', 'europa_league': 'Лига Европы'}
 

@@ -9,6 +9,30 @@ import forecast_service as service
 from forecast_cycle import report
 
 class ForecastTests(unittest.TestCase):
+ def test_domestic_cup(self):
+  from football_daily import forecast_pages
+  from forecast_report_selection import select
+  from datetime import datetime
+  from live_football import MOSCOW
+  m=replace(self.match('Кубок Испании, 1/16 финала.'),home='Сарагоса',away='Барселона')
+  engine=Predictions(None,fetcher=lambda u: (_ for _ in ()).throw(FootballError('offline')),clock=lambda:1900000000)
+  with self.assertRaisesRegex(ValueError,'retry next cycle'):
+   service.build(engine,m)
+  r=service.build(engine,m,lambda d:{'score':[1,3]})
+  self.assertEqual(r['kind'],'domestic_cup')
+  with tempfile.TemporaryDirectory() as temp, patch.object(service,'JOURNAL',Path(temp)):
+   service.register(r,temp)
+   self.assertEqual(service.saved_for_fixture(m,'legacy',1900000001),r)
+   self.assertIn('1:3',forecast_pages(datetime.fromtimestamp(m.kickoff,MOSCOW).date(),select(temp))[0])
+   final=replace(m,status='finished',home_score=1,away_score=0,goals=(Goal('1',(1,0),'110′','A','goal',''),))
+   self.assertEqual(service.settle(r,final,temp,now=m.kickoff+10000),'recorded')
+   self.assertEqual(json.loads(next((Path(temp)/'results').glob('*.json')).read_text())['score_90'],[0,0])
+ def test_cup_boundaries(self):
+  for c in ('Кубок Англии','Кубок Италии','Кубок Германии','Кубок Франции'):
+   self.assertEqual(service.competition_kind(c),'domestic_cup')
+  for c in ('Кубок Испании U-19','Кубок Испании женщины','Суперкубок Испании'):
+   self.assertIsNone(service.competition_kind(c))
+  self.assertEqual(service.competition_kind('Кубок России'),'russian_cup')
  def match(self,competition='Кубок России'):
   return Match('s365:123',competition,'Динамо Москва','Краснодар',2000000000,'scheduled','',None,None,'https://soccer365.ru/games/123/')
  def forecast(self,competition='Кубок России'):

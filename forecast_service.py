@@ -23,6 +23,8 @@ def competition_kind(name):
     if re.search(r'жен|молод|юнош|u[- ]?\d{2}|до \d{2}', n):
         return None
     if 'кубок россии' in n: return 'russian_cup'
+    if re.search(r'\bкубок (?:англии|испании|италии|германии|франции|португалии|нидерландов|голландии|турции|украины)\b', n):
+        return 'domestic_cup'
     if 'лига чемпионов' in n: return 'champions_league'
     if 'лига европы' in n: return 'europa_league'
     if any(s in n for s in ('лига наций', 'чемпионат мира', 'чемпионат европы', 'сборные', 'отбор чм', 'отбор евро', 'кубок америки', 'кубок африки', 'кубок азии', 'золотой кубок')) and 'клубный' not in n:
@@ -345,6 +347,8 @@ def build(service, match, model=None):
                 record.update(score=candidate,method='model_estimate')
         except (OSError,ValueError,TypeError,KeyError):pass
     # No invented probabilities for a model that supplied only a score.
+    if kind == 'domestic_cup' and record['method'] == 'neutral_prior':
+        raise ValueError('cup forecast unavailable, retry next cycle')
     if service.clock() >= match.kickoff: raise ValueError("match started during calculation")
     return validate(record)
 
@@ -466,7 +470,7 @@ def render(record):
     if p:lines+=['П1 {:.0f}% · Х {:.0f}% · П2 {:.0f}%'.format(*(x*100 for x in p))]
     footer_start=len(lines)
     lines+=['',label+'. Точность ещё проверяется. Уверенность низкая. Без гарантий.']
-    if record['kind'] in ('russian_cup','champions_league','europa_league'):lines+=['Составы, травмы, ротация и разница силы чемпионатов могут существенно изменить исход.']
+    if record['kind'] in ('russian_cup','domestic_cup','champions_league','europa_league'):lines+=['Составы, травмы, ротация и разница силы чемпионатов могут существенно изменить исход.']
     lines=[('<i>'+line+'</i>') if i>=footer_start and line else line for i,line in enumerate(lines)]
     return bubus_spelling(HTMLMessage('\n'.join(lines)))
 
@@ -615,7 +619,7 @@ def settle(record, match, folder=JOURNAL, now=None, *, corroboration=None):
     if not all(type(v) is int and 0<=v<=30 for v in score):return 'invalid_score'
     # Knockout scoreboards can include extra time/shootouts. Require a complete
     # event ledger and never silently grade those totals as a 90-minute result.
-    if record['kind'] in ('russian_cup','champions_league','europa_league','national'):
+    if record['kind'] in ('russian_cup','domestic_cup','champions_league','europa_league','national'):
         if (not match.goals and score != [0,0]) or len(match.goals)!=sum(score):return 'regulation_unconfirmed'
         regular=[0,0];previous=[0,0]
         for goal in match.goals:

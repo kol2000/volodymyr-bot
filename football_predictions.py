@@ -429,9 +429,11 @@ class Predictions:
         from forecast_service import competition_kind, build, render, register
         if competition_kind(match.competition):
             try:
+                saved = saved_for_fixture(match, 'legacy', self.clock())
+                if saved is not None:
+                    return render(saved)
                 forecast = build(self, match, model)
-                register(forecast)
-                return render(forecast)
+                return render(register(forecast))
             except (OSError, ValueError) as exc:
                 v8log.warning('Forecast journal unavailable: %s', type(exc).__name__)
                 if 'forecast' in locals():
