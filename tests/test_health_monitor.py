@@ -6,6 +6,19 @@ from safe_recovery import allowed,UNITS
 
 
 class HealthTests(unittest.TestCase):
+    def test_primary_cup_and_cycle_snapshot(self):
+        from datetime import datetime
+        import time
+        day=datetime.now(h.MOSCOW).date()
+        r=dict(home='Сарагоса',away='Барселона',competition='Кубок Испании',id='fnk:x')
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(h.coverage_rows(day,tmp,[r],[],[]),[r])
+            h.atomic(Path(tmp)/'calendar_today.json',dict(day=day.isoformat(),checked=time.time(),
+                     fixtures=[dict(r,kickoff=time.time())]))
+            rows=h.coverage_rows(day,tmp,[r],[],[])
+            self.assertEqual(len(rows),1)
+            self.assertIn('kickoff',rows[0])
+
     def test_calendar_failure_is_not_forecast_timer_failure(self):
         def systemctl(*args):
             if 'list-units' in args:return 'bubus-laliga-calendar.service loaded failed failed Calendar'
@@ -62,6 +75,8 @@ class HealthTests(unittest.TestCase):
             with sqlite3.connect(state/'bot.sqlite3') as db:
                 db.execute('CREATE TABLE sample(value TEXT)');db.execute("INSERT INTO sample VALUES ('test')")
             (state/'config.json').write_text('{}')
+            with sqlite3.connect(state/'inference.sqlite3') as db:
+                db.execute('CREATE TABLE jobs(value INTEGER)')
             youtube=state/'youtube_monitor';youtube.mkdir()
             with sqlite3.connect(youtube/'monitor.sqlite3') as db:
                 db.execute('CREATE TABLE videos(id TEXT,status TEXT)')
@@ -73,6 +88,7 @@ class HealthTests(unittest.TestCase):
                 self.assertEqual(first,list(h.BACKUPS.glob('*.tar.gz')))
                 with tarfile.open(first[0]) as archive:
                     self.assertIn('state/youtube_monitor/monitor.sqlite3',archive.getnames())
+                    self.assertIn('state/inference.sqlite3',archive.getnames())
                     self.assertFalse(any('large-media' in name for name in archive.getnames()))
                 with first[0].open('ab') as file:file.write(b'bad')
                 self.assertEqual(h.backup_health()['status'],'error')

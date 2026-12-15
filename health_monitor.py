@@ -245,6 +245,28 @@ def coverage(rows,known,today,load_match):
     return result('warn' if missing or unverified else 'ok' if expected else 'unknown',detail)
 
 
+def coverage_rows(day, journal, primary, matches, cached_rows):
+    """Include the cycle's confirmed fixtures, even after they leave the live listing."""
+    from sports_identity import competition_key
+    labels=dict(epl='Чемпионат Англии',seriea='Чемпионат Италии',laliga='Чемпионат Испании',
+                bundesliga='Чемпионат Германии',ligue1='Чемпионат Франции',rpl='Премьер-лига России')
+    snapshot=read(Path(journal)/'calendar_today.json')
+    rows=[]
+    if snapshot.get('day')==day.isoformat() and 0 <= time.time()-snapshot['checked'] < 7200:
+        rows.extend(r for r in snapshot['fixtures']
+                    if datetime.fromtimestamp(r['kickoff'],MOSCOW).date()==day)
+    rows.extend(dict(home=m.home,away=m.away,competition=labels.get(competition_key(m.competition),m.competition),
+                     fixture=m) for m in matches)
+    from forecast_service import competition_kind
+    from soccer365_football import live_identity
+    def key(r):
+        return competition_kind(r['competition']),live_identity(r['home']),live_identity(r['away'])
+    verified={key(r) for r in rows}
+    rows.extend(r for r in primary if all(r.get(k) for k in ('home','away','competition'))
+                and key(r) not in verified)
+    return rows or cached_rows
+
+
 def sources_and_coverage():
     import kulichki_football as fnk
     import soccer365_football as soccer
@@ -253,7 +275,7 @@ def sources_and_coverage():
     from sports_calendar import DatedCalendar
     from forecast_service import JOURNAL,read_observation
     today=datetime.now(MOSCOW).date()
-    out={};reachable=0
+    out={};reachable=0;primary=[]
     try:
         html=fnk.fetch_html(fnk.BASE+'/')
         reachable+=1
@@ -261,6 +283,7 @@ def sources_and_coverage():
         except fnk.FootballError as error:
             if str(error)!='missing_daily_selection':raise
             rows=fnk.parse_calendar(fnk.fetch_html(fnk.BASE+'/trans/?_='+str(time.time_ns())),today)
+        primary=rows
         out['ФНК']=result('ok' if rows else 'unknown',f'Распознано матчей — {len(rows)}')
     except Exception as error:
         out['ФНК']=result('error',type(error).__name__)
@@ -283,19 +306,21 @@ def sources_and_coverage():
         rows=soccer.listing(html,include_regions=True) if html else []
         if rows and not pause:
             out['Soccer365']=result('ok',f'В кэше матчей — {len(rows)}')
-        if matches or not rows:
-            from sports_identity import competition_key
-            labels=dict(epl='Чемпионат Англии',seriea='Чемпионат Италии',laliga='Чемпионат Испании',
-                        bundesliga='Чемпионат Германии',ligue1='Чемпионат Франции',rpl='Премьер-лига России')
-            rows=[dict(home=m.home,away=m.away,competition=labels.get(competition_key(m.competition),m.competition),
-                       fixture=m) for m in matches]
+        rows=coverage_rows(today,JOURNAL,primary,matches,rows)
         known=set()
         for path in (JOURNAL/'observations').glob('*.json'):
             r=read_observation(path)
             if datetime.fromtimestamp(r['kickoff'],MOSCOW).date()==today:
                 known.add((r['kind'],soccer.live_identity(r['home']),soccer.live_identity(r['away'])))
-        out['Полнота прогнозов']=coverage(rows,known,today,
-            lambda row:row.get('fixture') or soccer.broadcast(cached(row['url']) or '',row))
+        def lookup(row):
+            if 'kickoff' in row:
+                from types import SimpleNamespace
+                return SimpleNamespace(kickoff=row['kickoff'])
+            if row.get('fixture'):return row['fixture']
+            if row.get('id','').startswith('fnk:'):
+                raise ValueError('FNK date unconfirmed')
+            return soccer.broadcast(cached(row['url']) or '',row)
+        out['Полнота прогнозов']=coverage(rows,known,today,lookup)
     except Exception as error:
         out['Полнота прогнозов']=result('error',type(error).__name__+' при проверке календаря и журнала')
     return out
@@ -357,7 +382,23 @@ def backup():
                 if dest.execute('PRAGMA quick_check').fetchall()!=[('ok',)]:raise ValueError('youtube backup integrity')
             finally:
                 source.close();dest.close()
+        extra=[]
+        for rel in ('examples.sqlite3','inference.sqlite3','football_expansion/international_results.sqlite3',
+                    'football_expansion/rpl_live/forecasts_v1.sqlite3','football_forward/forward_v14.sqlite3',
+                    'football_live/forecasts_v7.sqlite3','media_archive/database/archive.sqlite3',
+                    'soccer365_cache.sqlite3'):
+            path=STATE/rel
+            if not path.is_file():continue
+            if not path.resolve().is_relative_to(STATE.resolve()):raise ValueError('Database outside state')
+            local=folder/rel
+            local.parent.mkdir(exist_ok=True,parents=True)
+            from contextlib import closing
+            with closing(sqlite3.connect(path.resolve().as_uri()+'?mode=ro',uri=True)) as src, closing(sqlite3.connect(local)) as dst:
+                src.backup(dst,pages=512)
+                if dst.execute('PRAGMA quick_check').fetchall()!=[('ok',)]:raise ValueError('Database backup integrity')
+            extra.append((local,'state/'+rel))
         with tarfile.open(archive,'w:gz') as tar:
+            for local,rel in extra:tar.add(local,arcname=rel)
             tar.add(copy,arcname='state/bot.sqlite3')
             if youtube_copy.exists():tar.add(youtube_copy,arcname='state/youtube_monitor/monitor.sqlite3')
             for rel in ('state/config.json','data/examples.jsonl','state/football_forecasts'):

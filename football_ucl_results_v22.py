@@ -199,7 +199,26 @@ def verification_dates(fixtures, published, now):
             and (rnd,kickoff.date().isoformat(),dh,da) in published}
 
 
-def get_espn(dates, offline=None):
+def scoreboard_bytes(query):
+    from urllib.request import Request, urlopen
+    from urllib.error import URLError, HTTPError
+    from urllib.parse import urlsplit
+    primary = v20.ESPN_BASE
+    alternate = primary.replace('https://site.api.espn.com/', 'https://site.web.api.espn.com/', 1)
+    for base in (primary, alternate):
+        req = Request(base + '?' + query, headers={'User-Agent': 'Mozilla/5.0', 'Accept': 'application/json'})
+        try:
+            with urlopen(req, timeout=25) as response:
+                if response.status != 200 or urlsplit(response.geturl())[:3] != urlsplit(base)[:3]:
+                    raise ValueError('Unexpected ESPN response')
+                return response.read(5_000_001), base
+        except (URLError, TimeoutError, ConnectionError) as error:
+            if base == alternate or (isinstance(error, HTTPError) and error.code not in (403,500,502,503,504)):
+                raise
+            print('UCL: checking alternate ESPN scoreboard endpoint')
+
+
+def get_espn(dates, offline=None, endpoints=None):
     if offline:
         doc = json.loads(offline.read_text(encoding='utf-8'))
         if not isinstance(doc, dict) or not isinstance(doc.get('events'), list):
@@ -209,13 +228,9 @@ def get_espn(dates, offline=None):
     for day in sorted(dates):
         # Unlike V20, the date set is derived from certified registered fixtures.
         from urllib.parse import urlencode
-        from urllib.request import Request, urlopen
-        url = v20.ESPN_BASE + '?' + urlencode({'dates': day.replace('-', ''), 'limit': '100'})
-        req = Request(url, headers={'User-Agent': 'Mozilla/5.0', 'Accept': 'application/json'})
-        with urlopen(req, timeout=25) as response:
-            if response.status != 200:
-                raise ValueError(f'ESPN HTTP {response.status} for {day}')
-            raw = response.read(5_000_001)
+        raw, endpoint = scoreboard_bytes(urlencode({'dates': day.replace('-', ''), 'limit': '100'}))
+        if endpoints is not None:
+            endpoints.append(endpoint)
         if len(raw) > 5_000_000:
             raise ValueError('ESPN response too large')
         doc = json.loads(raw)
@@ -303,7 +318,7 @@ def save_observations(path, data):
             os.unlink(name)
 
 
-def commit_results(db, ready, now, html_hash, espn_hashes):
+def commit_results(db, ready, now, html_hash, espn_hashes, endpoints=None):
     if not ready:
         return 0
     conn = sqlite3.connect(f'file:{db.resolve()}?mode=rw', uri=True)
@@ -316,7 +331,7 @@ def commit_results(db, ready, now, html_hash, espn_hashes):
                 if conn.execute('SELECT 1 FROM results WHERE fixture_id=?', (fid,)).fetchone():
                     continue
                 source = (f'UEFA {v16.URL} round={rnd} sha256={html_hash}; '
-                          f'ESPN {v20.ESPN_BASE} event_id={eid} '
+                          f'ESPN {",".join(endpoints or [v20.ESPN_BASE])} event_id={eid} '
                           f'scoreboard_sha256={",".join(espn_hashes)}; '
                           'dual-source final; >=30m repeated observation; >=12h after kickoff')
                 conn.execute('''INSERT INTO results
@@ -358,7 +373,8 @@ def run(args):
             for _, rnd, kickoff, _, _, dh, da, _ in fixtures}
     published = {k: v for k, v in all_scored.items() if k in keys}
     dates = verification_dates(fixtures, published, now)
-    docs, hashes = get_espn(dates, args.offline_espn) if dates else ([], [])
+    endpoints = []
+    docs, hashes = get_espn(dates, args.offline_espn, endpoints) if dates else ([], [])
     espn = {}
     for doc in docs:
         # Match pairs may recur across rounds; date is part of identity.
@@ -379,7 +395,7 @@ def run(args):
         save_observations(args.observations, updated)
         print('OBSERVED: cache updated; 0 SQLite writes')
     elif args.commit:
-        count = commit_results(args.db, ready, now, html_hash, hashes)
+        count = commit_results(args.db, ready, now, html_hash, hashes, endpoints)
         print('COMMITTED:', count, 'results; previous predictions untouched')
     else:
         print('DRY RUN: 0 SQLite writes, 0 cache writes')

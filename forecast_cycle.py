@@ -166,6 +166,16 @@ def run(days=3,limit=20,write=False,with_model=False,folder=JOURNAL):
         day=today+timedelta(days=offset)
         try:rows=calendar_rows(day,known)
         except FootballError as e:stats['calendar_error']+=1;print(day,type(e).__name__);continue
+        if write and not offset:
+            from health_metrics import atomic
+            fixtures = [dict(home=m.home, away=m.away, competition=m.competition, kickoff=m.kickoff)
+                        for row in rows if (m := row.get('verified_match')) is not None
+                        and datetime.fromtimestamp(m.kickoff, MOSCOW).date() == day]
+            try:
+                atomic(Path(folder)/'calendar_today.json',
+                       dict(day=day.isoformat(), checked=time.time(), fixtures=fixtures))
+            except OSError as exc:
+                print('Calendar diagnostic snapshot unavailable:', type(exc).__name__)
         for row in rows:
             if not competition_kind(row['competition']):continue
             family = family_for_competition(
