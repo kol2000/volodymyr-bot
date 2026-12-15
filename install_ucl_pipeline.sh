@@ -16,6 +16,8 @@ for name in fetch verify; do
 done
 # Existing drop-ins are preserved; the current pipeline drop-in is equivalent.
 systemctl daemon-reload
-systemctl disable --now bubus-football-v21.timer
+if [ -f /etc/systemd/system/bubus-football-v21.timer ]; then
+    systemctl disable --now bubus-football-v21.timer
+fi
 systemctl enable --now bubus-ucl-fetch.timer bubus-ucl-verify.timer
 systemctl list-timers bubus-ucl-fetch.timer bubus-ucl-verify.timer --no-pager
