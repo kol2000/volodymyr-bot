@@ -22,6 +22,8 @@ from community import (COMMUNITY_COMMANDS, GREETINGS, OWNER_FEATURES, community_
                        help_text, period_start, statistics_text, summary_excerpt, summary_text)
 from retrieval import build_index, find_examples, random_candidates
 from conversation import simple_greeting
+from dialogue_router import DialogueRouter, complexity
+from model_router import route_enabled
 from feedback import praise_signal, rating_signal, relevant_approved, salary_acknowledgement
 from question_answers import (PROMPT as QUESTION_PROMPT, NEUTRAL_PROMPT, STANDARD_PROMPT, FALLBACKS as QUESTION_FALLBACKS,
                               ends_question, thoughtful_request, answer_style, substantive_style, short_topic_clarification)
@@ -654,6 +656,7 @@ class Bot:
         self.jobs = queue.Queue(maxsize=4)
         self.utility_jobs = queue.Queue(maxsize=4)
         self.analytics_jobs = queue.Queue(maxsize=4)
+        self.dialogue_router = DialogueRouter() if route_enabled('dialogue') else None
 
         import os
         self.parallel_queues = os.environ.get(
@@ -755,6 +758,7 @@ class Bot:
                                      'user_id': user_id, 'speaker': clean_text(speaker)[:80],
                                      'dialogue_id': dialogue_id, 'detailed': detailed,
                                      'greeting': greeting,
+                                     'is_reply': bool(reply_parent),
                                      'response_control': response_control or inline_control(text),
                                      '_revision': 0, '_request_ids': [reply_to],
                                      'queued_at': time.time()}
@@ -1214,6 +1218,9 @@ class Bot:
         if clarification:
             job['_local_reply']='clarification'
             return clarification
+        if self.dialogue_router and not (job.get('automatic') or job.get('utility') or job.get('random_quote')):
+            job['_calm'] = (self.store.get('reply_tone', 'ironic') == 'calm' or
+                            self.store.get(f'calm_until:{job["chat_id"]}:{job.get("user_id")}', 0) > time.time())
         if self.is_thoughtful(job):
             return self.generate_thoughtful(job)
         previous = self.store.recent_model_answers(job['chat_id'], limit=30)
@@ -1445,6 +1452,9 @@ class Bot:
             return ''
 
     def call_model(self, job, payload, timeout):
+        if self.dialogue_router and not (job.get('automatic') or job.get('utility') or job.get('random_quote')):
+            task = 'thoughtful' if self.is_thoughtful(job) else 'dialogue'
+            return self.dialogue_router.run(self, job, task, payload, timeout, http_json)
         started = time.monotonic()
         result = None
         try:
@@ -1748,6 +1758,9 @@ class Bot:
 
     def process_snapshot(self, job):
         started = time.monotonic()
+        if (self.dialogue_router and not (job.get('automatic') or job.get('utility') or job.get('random_quote'))
+                and complexity(job) == 'logic'):
+            job['thoughtful'] = True
         job['_metrics'] = {'queue_seconds': round(max(0, time.time() - job['queued_at']), 3)}
         long_job = self.is_thoughtful(job) or (job.get('utility') or {}).get('kind') in ('factcheck', 'visual')
         typing = (not job['automatic'] and self.allowed(job['chat_id']) and hasattr(self.telegram, 'typing')

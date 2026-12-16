@@ -498,12 +498,13 @@ class BotTests(unittest.TestCase):
                 self.assertIsNotNone(valid_answer(self.telegram.sent[-1][1]))
                 self.assertNotIn('Не получилось', self.telegram.sent[-1][1])
 
-    def test_timeout_has_no_second_model_request_and_no_diagnostic_leak(self):
+    def test_timeout_never_retries_same_host_or_leaks_diagnostics(self):
         self.bind()
         with patch('bot.find_examples', return_value=[]), patch('bot.http_json', side_effect=APIError('private-url-token')) as model:
             with self.assertLogs('volodymyr', level='INFO') as logs:
                 self.bot.process_job(self.manual_job())
-        self.assertEqual(model.call_count, 1)
+        self.assertEqual(model.call_count, 2 if self.bot.dialogue_router else 1)
+        self.assertEqual(len({c.args[0] for c in model.call_args_list}), model.call_count)
         self.assertEqual(len(self.telegram.sent), 1)
         self.assertIn('model_unavailable', '\n'.join(logs.output))
         self.assertNotIn('private-url-token', '\n'.join(logs.output))
@@ -751,10 +752,13 @@ class BotTests(unittest.TestCase):
         ]
         for bad in bad_results:
             with self.subTest(bad=bad):
+                # Each scenario is a separate incoming message with a fresh budget.
+                if self.bot.dialogue_router:
+                    self.bot.dialogue_router.until.clear()
                 good = {'message': {'content': 'ну ти и разговорчивый))'}}
                 with patch('bot.find_examples', return_value=[]), patch('bot.http_json', side_effect=[bad, good]) as model:
                     with self.assertLogs('volodymyr', level='WARNING') as logs:
-                        self.assertEqual(self.bot.generate(job), 'ну ти и разговорчивый))')
+                        self.assertEqual(self.bot.generate(dict(job)), 'ну ти и разговорчивый))')
                 self.assertEqual(model.call_count, 2)
                 self.assertNotIn('хуй туды', '\n'.join(logs.output))
                 self.assertNotIn('unused sensitive diagnostic', '\n'.join(logs.output))

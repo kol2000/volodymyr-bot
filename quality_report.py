@@ -51,6 +51,9 @@ def quality_report(store, chat):
     greetings = sum(m.get('local_greeting', 0) for m in measurements)
     if greetings:
         lines.append(f'Приветствий без вызова модели: {greetings}')
+    switches = sum(m.get('model_switch', 0) for m in measurements)
+    if switches:
+        lines.append(f'Обращений к резерву диалога: {switches}')
     lines.append(f'Ошибок вызова модели: {sum(m.get("model_errors",0) for m in measurements)}; резервных ответов: {sum(m.get("fallback_answers",0) for m in measurements)}')
     lines.append('Замечания участников: '+('; '.join(f'{LABELS.get(r,r)}: {n}' for r,n in issues) or 'нет'))
     rejects = Counter(reason for _,_,_,raw in rows for reason in json.loads(raw))

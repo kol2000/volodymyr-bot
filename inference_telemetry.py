@@ -93,7 +93,7 @@ def connect():
 
 
 def record(task, route, payload, result, elapsed,
-           error=None):
+           error=None, decision=None):
 
     if not enabled():
         return
@@ -123,6 +123,9 @@ def record(task, route, payload, result, elapsed,
         )
 
         prompt_seconds = stats.get("prompt_seconds", 0)
+        if decision in {"short", "full", "context", "logic", "queue", "cooldown",
+                        "transport", "overload", "server", "model", "empty", "deadline"}:
+            stats["decision"] = decision
         prompt_tokens = stats.get("prompt_tokens")
 
         if prompt_seconds > 0 and prompt_tokens is not None:
@@ -155,6 +158,11 @@ def record(task, route, payload, result, elapsed,
 
         elif result.get("error"):
             status = "model_error"
+
+        elif decision and (not isinstance(result.get("message"), dict)
+                           or not isinstance(result["message"].get("content"), str)
+                           or not result["message"]["content"].strip()):
+            status = "invalid_response"
 
         else:
             raw_reason = result.get("done_reason")
@@ -211,7 +219,7 @@ def record(task, route, payload, result, elapsed,
 
 
 def measured_call(task, route, call, url, payload,
-                  **kwargs):
+                  *, decision=None, **kwargs):
 
     if not enabled():
         return call(url, payload, **kwargs)
@@ -236,4 +244,5 @@ def measured_call(task, route, call, url, payload,
             result,
             time.monotonic() - started,
             error,
+            decision,
         )

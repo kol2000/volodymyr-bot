@@ -132,7 +132,8 @@ class QuestionTests(unittest.TestCase):
         self.assertEqual(prompt, expected_prompt)
         self.assertEqual(model.call_args.args[1]['options']['num_ctx'], MODEL_CONTEXT)
         self.assertEqual(model.call_args.args[1]['options']['num_predict'], 256)
-        self.assertEqual(model.call_args.kwargs['timeout'], 120)
+        expected = 78 if self.bot.dialogue_router else 120
+        self.assertAlmostEqual(model.call_args.kwargs['timeout'], expected, delta=.5)
 
     def test_long_multiline_explanation_sends_once_and_is_not_a_learned_fact(self):
         raw = ('ты проверь скорость по кабелю: это отделит проблему линии от WiFi.\n\n'
@@ -180,12 +181,14 @@ class QuestionTests(unittest.TestCase):
                 with patch('bot.http_json', side_effect=[self.result(bad), self.result('проверь соединение по кабелю.')]):
                     self.assertEqual(self.bot.generate(self.job()), 'проверь соединение по кабелю.')
 
-    def test_transport_failure_does_not_start_second_inference_or_random_parody(self):
+    def test_transport_failure_never_retries_same_host_or_random_parody(self):
         with patch('bot.http_json', side_effect=APIError('private-url-token')) as model, \
                 patch.object(self.bot, 'fallback_answer') as parody:
             with self.assertLogs('volodymyr', 'WARNING') as logs:
                 self.bot.process_job(self.job())
-        self.assertEqual(model.call_count, 1)
+        self.assertEqual(model.call_count, 2 if self.bot.dialogue_router else 1)
+        self.assertEqual(len({c.args[0] for c in model.call_args_list}), model.call_count)
+        self.assertEqual(len(self.telegram.sent), 1)
         self.assertEqual(self.telegram.sent[0][1], FALLBACK.replace('ы','и').replace('Ы','И'))
         self.assertNotIn('private-url-token', '\n'.join(logs.output))
         parody.assert_not_called()
