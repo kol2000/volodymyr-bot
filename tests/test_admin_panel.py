@@ -84,6 +84,18 @@ class PanelTests(unittest.TestCase):
 
 
 class HTTPTests(PanelTests):
+    def test_ai_access_and_policy(self):
+        self.assertEqual(self.call('/api/ai')[0],401)
+        self.assertEqual(self.call('/api/ai/check',{})[0],401)
+        data=self.login()
+        self.assertEqual(self.call('/api/ai/check',{}, {'X-CSRF-Token':'bad'})[0],403)
+        self.assertEqual(self.call('/api/ai/preview',{'question':' '*601})[0],400)
+        body=dict(revision=data['revision'],settings=dict(dialogue_models='primary',answer_length='brief',auto_factcheck=False))
+        self.assertEqual(self.call('/api/settings',body)[0],400)
+        body['confirm_models']=True
+        self.assertEqual(self.call('/api/settings',body)[0],200)
+        self.assertEqual(self.call('/api/settings')[2]['settings']['dialogue_models'],'primary')
+
     def test_persona_settings(self):
         data = self.login()
         self.assertEqual(data['settings']['sarcasm'], 'normal')

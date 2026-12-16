@@ -70,6 +70,10 @@ class Dialogue(unittest.TestCase):
             self.t.bot.generate(job)
         return call.call_args_list[0].args[1]['messages'][0]['content']
 
+    def test_panel_length(self):
+        self.t.store.set('answer_length','brief')
+        self.assertIn('одном-двух',self.prompt('Бубус, как работает термос?'))
+
     def test_short_and_individual(self):
         self.assertIn('Ворчи',self.prompt('Бубус, как дела?'))
         self.t.store.set('calm_until:-100:7',time.time()+300)

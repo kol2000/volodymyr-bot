@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Password-protected LAN panel; no Telegram client, model or writable Store."""
+"""Password-protected LAN panel with isolated AI checks and dialogue previews."""
 import argparse
 import getpass
 import hashlib
 import hmac
 import ipaddress
 import json
+from panel_ai import AI
 import os
 import secrets
 import threading
@@ -38,6 +39,7 @@ class PanelServer(ThreadingHTTPServer):
     def __init__(self,address,db,credentials):
         self.db=SettingsDB(db);self.credentials=credentials
         self.overview=Overview(db)
+        self.ai=AI(self.db)
         self.sessions={};self.attempts={};self.guard=threading.Lock()
         super().__init__(address,Handler)
 
@@ -82,6 +84,8 @@ class Handler(BaseHTTPRequestHandler):
         path=urlsplit(self.path).path
         assets={'/favicon.svg':('favicon.svg','image/svg+xml'),'/':('index.html','text/html; charset=utf-8'),'/panel.css':('panel.css','text/css; charset=utf-8'),
                 '/panel.js':('panel.js','text/javascript; charset=utf-8'),
+                '/ai.js':('ai.js','text/javascript; charset=utf-8'),
+                '/ai.css':('ai.css','text/css; charset=utf-8'),
                 '/dashboard.js':('dashboard.js','text/javascript; charset=utf-8')}
         if path in assets:
             name,mime=assets[path];return self.send(200,(ROOT/'web_panel'/name).read_bytes(),mime)
@@ -93,6 +97,9 @@ class Handler(BaseHTTPRequestHandler):
         if path=='/api/overview':
             try:return self.send(200,self.server.overview.read())
             except Exception:return self.send(503,dict(error='Сводка временно недоступна'))
+        if path=='/api/ai':
+            try:return self.send(200,self.server.ai.read())
+            except Exception:return self.send(503,dict(error='Данные ИИ временно недоступны'))
         self.send(404,dict(error='Не найдено'))
 
     def do_POST(self):
@@ -117,9 +124,21 @@ class Handler(BaseHTTPRequestHandler):
         if path=='/api/logout':
             with self.server.guard:self.server.sessions.pop(token,None)
             return self.send(200,dict(ok=True),cookie='bubus_session=; Max-Age=0; Path=/; HttpOnly; SameSite=Strict')
+        if path in ('/api/ai/check','/api/ai/preview'):
+            question=data.get('question','')
+            if not isinstance(question,str) or len(question)>600 or (path.endswith('/preview') and not question.strip()):
+                return self.send(400,dict(error='Введи вопрос длиной до 600 символов'))
+            try:
+                result=self.server.ai.run(path.rsplit('/',1)[1],question)
+                return self.send(200,result)
+            except BlockingIOError:return self.send(429,dict(error='Проверка уже запущена или недавно завершилась. Попробуй позже.'))
+            except Exception:return self.send(503,dict(error='Проверка не завершилась. Проверь подключение и повтори.'))
         if path=='/api/settings':
             try:
-                result=self.server.db.save(data.get('settings'),data.get('revision'))
+                patch=data.get('settings')
+                if isinstance(patch,dict) and 'dialogue_models' in patch and data.get('confirm_models') is not True:
+                    return self.send(400,dict(error='Подтверди изменение маршрутизации моделей'))
+                result=self.server.db.save(patch,data.get('revision'))
                 return self.send(200,dict(**result,csrf=session['csrf']))
             except ValueError as exc:return self.send(400,dict(error=str(exc)))
             except Exception:return self.send(503,dict(error='Не удалось сохранить настройки'))

@@ -61,21 +61,25 @@ class DialogueRouter:
 
         primary = bot.config['ollama_url'].rstrip('/')
         available = [r for r in ('primary', 'secondary') if now >= self.until.get(r, 0)]
-        if primary == SECONDARY_URL.rstrip('/'):
+        policy = job.get('_dialogue_models','auto')
+        if primary == SECONDARY_URL.rstrip('/') or policy == 'primary':
             available = [r for r in available if r == 'primary']
         if available == ['secondary']:
             decision = 'cooldown'
         busy = bot.jobs.qsize() or bot.analytics_kind == 'visual'
-        if len(available) == 2 and compact and busy and not (
+        if len(available) == 2 and compact and (busy or policy=='short_secondary') and not (
                 (bot.active_analytics and bot.analytics_kind != 'visual') or bot.analytics_jobs.qsize()):
             available.reverse()
-            decision = 'queue'
+            decision = 'queue' if busy else 'short'
 
         for route in available:
             remaining = deadline - time.monotonic()
             if remaining < 1 or bot.superseded(job) or len(job.get('_inference_calls', [])) >= 2:
                 break
             request = secondary_payload(payload) if route == 'secondary' else payload
+            if job.get('_last_route') and job['_last_route'] != route:
+                job.setdefault('_metrics', {})['route_changes'] = 1
+            job['_last_route'] = route
             if decision in ('transport', 'overload', 'server', 'model', 'empty', 'cooldown'):
                 job.setdefault('_metrics', {})['model_switch'] = 1
             url = (SECONDARY_URL if route == 'secondary' else primary) + '/api/chat'

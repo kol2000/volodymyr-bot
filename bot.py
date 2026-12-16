@@ -681,6 +681,7 @@ class Bot:
         self.last_dialogue_request = {}
         self.auto_pending = False
         self.active_job = False
+        self.last_persona = None
         self.active_utility = False
         self.bot_id = 0
         self.username = ''
@@ -1264,6 +1265,7 @@ class Bot:
             quiet = self.store.get(f'calm_until:{job["chat_id"]}:{job.get("user_id")}', 0) > time.time()
             persona.select(job, self.store.get('reply_tone', 'ironic'),
                            self.store.get('sarcasm', 'normal'), tone, quiet)
+            job['_dialogue_models'] = self.store.get('dialogue_models','auto')
             if job['_serious'] and job.get('automatic'):
                 return '__SILENCE__'
         if job.get('greeting') and not (job.get('_revision') or job.get('automatic') or job.get('utility')):
@@ -1613,7 +1615,9 @@ class Bot:
                 instruction=('Продолжи последний ответ в dialogue или quoted_message. '
                              'При обратном условии измени только указанное условие; остальные сведения сохрани. '
                              'Если непонятно, какое условие обратить, уточни его.'))
-        detailed = job.get('detailed') or (job.get('_persona') == 'expert' and job.get('response_control') != 'concise')
+        length = 'auto' if job.get('response_control') or job.get('detailed') else self.store.get('answer_length','auto')
+        detailed = job.get('detailed') or length == 'detailed' or (
+            length == 'auto' and job.get('_persona') == 'expert' and job.get('response_control') != 'concise')
         data['detail'] = 'detailed' if detailed else 'brief'
         data['reply_tone'] = 'calm' if job.get('_calm') or dialogue_tone(job['text'])=='calm' else 'explanatory'
         control = job.get('response_control')
@@ -1734,6 +1738,10 @@ class Bot:
                 job.setdefault('_metrics', {})['brief_question'] = 1
             if question_style == 'standard':
                 prompt += persona.instruction(job)
+                if length=='brief':
+                    prompt += '\nДай суть в одном-двух предложениях. Сохрани важные оговорки.'
+                elif length=='detailed':
+                    prompt += '\nОбъясни развёрнуто, с причинами и коротким примером, если он поможет.'
             try:
                 result = self.call_model(job, {
                     'model': self.config['model'], 'stream': False, 'keep_alive': '24h',
@@ -2087,6 +2095,8 @@ class Bot:
             self.send_schedule_continuations(chat_id, answer, job['reply_to'])
             self.store.finish_send(send_id, 'sent')
             job['_outcome'] = 'sent'
+            if job.get('_persona') and not sticker and not utility:
+                self.last_persona = job['_persona']
             LOG.info('Реплика отправлена, режим=%s', kind)
         except APIError as error:
             job['_outcome'] = 'send_uncertain'
@@ -2208,6 +2218,14 @@ class Bot:
 
     def scheduler(self):
         while True:
+            try:
+                self.store.set('ai:runtime',dict(at=time.time(),persona=self.last_persona,
+                    router=bool(self.dialogue_router),queues=[
+                        [q.qsize(),q.maxsize,bool(active)] for q,active in (
+                            (self.jobs,self.active_job),(self.analytics_jobs,self.active_analytics),
+                            (self.utility_jobs,self.active_utility))]))
+            except (sqlite3.Error,OSError):
+                LOG.warning('Не удалось обновить счётчики очередей')
             try:
                 now = time.time()
                 apply_football_request(self)

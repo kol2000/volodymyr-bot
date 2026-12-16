@@ -30,6 +30,15 @@ class Routing(unittest.TestCase):
     def invoke(self, job=None):
         return self.bot.call_model(self.job if job is None else job, self.payload, 90)
 
+    def test_panel_policy(self):
+        with patch('bot.http_json',return_value=OK) as call:
+            self.invoke(dict(self.job,_dialogue_models='short_secondary'))
+            self.assertEqual(call.call_args.args[0],SECONDARY_URL+'/api/chat')
+        with patch('bot.http_json',side_effect=APIError('down',503)) as call:
+            with self.assertRaises(APIError):
+                self.invoke(dict(self.job,_dialogue_models='primary'))
+            self.assertEqual(call.call_count,1)
+
     def test_exact_intent(self):
         for text in ['как дела?', 'Бубус пошути про кота', 'чем занимаешься?']:
             self.assertEqual(complexity({'text': text}), 'short')

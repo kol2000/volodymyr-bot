@@ -15,6 +15,7 @@ DEFAULT_TRIGGERS = ['бубуська','володька','рахиня','укр
                     'путин','путен','вова','свин','крым наш']
 DEFAULTS = {'currencies':DEFAULT_CURRENCIES,'trigger_words':DEFAULT_TRIGGERS,'reply_tone':'ironic','respond_questions':True,
             'sarcasm':'normal',
+            'answer_length':'auto','dialogue_models':'auto','auto_factcheck':True,
             'smart_replies':False,'automatic':False,'activity_probability':0.03,'adaptive':True,
             'greetings_enabled':True,'rules':'','livefootball:enabled':False,
             'livefootball:videos:enabled':True,'livefootball:soccer365:enabled':True}
@@ -40,6 +41,10 @@ def validate(values):
             if not isinstance(value,str) or value not in (*STYLES,'auto'):raise ValueError('Неизвестная манера ответа')
         elif key=='sarcasm':
             if not isinstance(value,str) or value not in LEVELS:raise ValueError('Неизвестный уровень сарказма')
+        elif key=='answer_length':
+            if value not in ('auto','brief','detailed'):raise ValueError('Неизвестная длина ответа')
+        elif key=='dialogue_models':
+            if value not in ('auto','primary','short_secondary'):raise ValueError('Недопустимый маршрут')
         elif key=='rules':
             if not isinstance(value,str) or len(value)>2800:raise ValueError('Правила: максимум 2800 символов')
         elif key=='activity_probability':
