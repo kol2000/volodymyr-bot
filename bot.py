@@ -1964,7 +1964,11 @@ class Bot:
             except FactError as error:
                 if job['automatic']:return
                 LOG.warning('Проверка фактов недоступна: причина=%s', error)
-                answer = 'подтвердить не могу доступных источников для проверки сечас нет'
+                answer = {
+                    'private_query': 'В поиск ето не отправляю. Убери личные данные и секреты из вопроса.',
+                    'invalid_or_unavailable_answer': 'По прочитанному подтвердить не могу. Выдумывать не буду.',
+                    'no_readable_sources': 'Пока подтвердить не могу. Подходящих источников не нашёл.',
+                }.get(str(error), 'Сечас подтвердить не могу. Поиск недоступен.')
         else:
             try:
                 answer = self.generate(job)
@@ -2030,7 +2034,9 @@ class Bot:
                     answer = parody_text(answer)
             if tease_target:
                 answer = f'@{TEASE_USERNAME} ' + answer
-            if not utility or not utility['kind'].startswith('football') or utility['kind']=='football_prediction':
+            # The fact checker already styled its own prose. Preserve verbatim quotes and source names.
+            if not utility or (utility['kind'] != 'factcheck' and
+                               (not utility['kind'].startswith('football') or utility['kind']=='football_prediction')):
                 answer = bubus_spelling(answer)
             send_started = time.monotonic()
             from casual_stickers import choose as choose_sticker, send as send_sticker

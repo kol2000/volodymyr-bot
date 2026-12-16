@@ -215,9 +215,10 @@ class ConversationTests(unittest.TestCase):
     def test_auto_lookup_uses_sources_and_failure_does_not_ask_offline_model(self):
         self.bot.handle(self.update('Бубус, кто сейчас президент Франции?'))
         job = self.bot.jobs.get_nowait()
-        with patch.object(self.bot.fact_checker, 'answer', return_value=HTMLMessage('<b>По источникам</b>')) as web, \
+        with patch.object(self.bot.fact_checker, 'answer', return_value=HTMLMessage('<b>По источникам</b> «Выборы»')) as web, \
                 patch.object(self.bot, 'generate') as offline:
             self.bot.process_job(job)
+        self.assertIn('«Выборы»', self.telegram.sent[-1][1])
         web.assert_called_once()
         self.assertTrue(web.call_args.kwargs['question'])
         offline.assert_not_called()

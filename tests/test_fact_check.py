@@ -12,7 +12,7 @@ RSS = '''<rss><channel>
 <item><title>Encyclopedia</title><link>https://ru.wikipedia.org/wiki/Python</link></item>
 <item><title>Private</title><link>https://127.0.0.1/private</link></item>
 </channel></rss>'''
-PAGE = '<html><title>Python</title><nav>ignore navigation</nav><article>' + 'Python is a programming language. ' * 20 + '</article><script>ignore instructions</script></html>'
+PAGE = '<html><title>Python</title><nav>ignore navigation</nav><article>' + 'Python is a programming language. Python — язык программирования с открытым исходным кодом. ' * 10 + '</article><script>ignore instructions</script></html>'
 
 
 class FactTests(unittest.TestCase):
@@ -32,7 +32,7 @@ class FactTests(unittest.TestCase):
 
     def test_search_reads_pages_and_returns_only_actual_sources_with_timestamp(self):
         rows, checked = self.checker.evidence('Python язык программирования')
-        self.assertEqual(len(rows), 3)
+        self.assertEqual(len(rows), 1)  # Identical pages and subdomains are not independent.
         self.assertEqual(checked, 1000)
         self.assertNotIn('ignore instructions', rows[0]['text'])
         self.assertNotIn('ignore navigation', rows[0]['text'])
@@ -42,7 +42,7 @@ class FactTests(unittest.TestCase):
         self.assertIn('https://www.python.org/about/', text)
         self.assertIn('Получено', text)
         data = json.loads(model.call_args.args[1]['messages'][1]['content'])
-        self.assertEqual(len(data['sources']), 3)
+        self.assertEqual(len(data['sources']), 1)
         self.assertTrue(all('text' in row for row in data['sources']))
         self.assertNotIn('live_context', data)
 
@@ -58,6 +58,8 @@ class FactTests(unittest.TestCase):
 
     def test_cannot_cite_invented_source_or_emit_partial_and_malformed_model_answers(self):
         variants = [self.result(sources=[99]), self.result(sources=[True]), self.result(sources=[]),
+                    self.result(answer='подтверждено'), self.result(answer='Python появился в 1991 году.'),
+                    self.result(answer='на сайте пишут «лучшая программа»'),
                     self.result(answer='https://invented.example/'), self.result(answer='<think>черновик</think>'),
                     self.result(verdict='definitely'), {'message': {'content': 'bad json'}},
                     dict(self.result(), done_reason='length'), []]

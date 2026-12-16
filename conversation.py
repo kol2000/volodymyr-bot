@@ -23,7 +23,7 @@ FACTUAL = re.compile(r'\b(?:почему|зачем|объясни|поясни|
 TEASING = re.compile(r'\b(?:цац[аыу]|цацик|цацыг|свиноголовин\w*|сосатка|хряк|свинья|бубуська)\b', re.I)
 PUBLIC_SUBJECT = re.compile(r'\b(?:президент\w*|премьер[- ]министр\w*|правительств\w*|парламент\w*|'
                             r'чемпионат\w*|лига|лиги|рпл|кубок|футбол\w*|цска|спартак|зенит|'
-                            r'ростов|акрон|реал|барселона|арсенал|ливерпуль|манчестер|'
+                            r'ростов|акрон|реал|барселона|арсенал|ливерпуль|манчестер|золотой мяч|чемпион\w* мира|'
                             r'росси\w*|украин\w*|франци\w*|германи\w*|казахстан\w*|'
                             r'великобритани\w*|сша|китай|москв\w*|'
                             r'python|linux|windows|ubuntu|debian|ollama|qwen\w*|telegram|'
@@ -226,16 +226,19 @@ def dialogue_tone(text):
 
 def verification_query(text):
     """Only public, time-dependent questions. Never send private chat context out."""
+    from explicit_search import PRIVATE
     body = control_remainder(text)
-    if banter_request(text) or len(body) < 8:
+    if banter_request(text) or len(body) < 8 or PRIVATE.search(body):
+        return None
+    if re.search(r'\b(?:как думаешь|как думаеш|по твоему мнению|на твой вкус|нравится|лучше выбрать|считаешь ли)\b', body, re.I):
         return None
     # Personal devices, chat participants and quotations are not public searches.
     if re.search(r'@|https?://|\b(?:мой|моя|мо[её]|мои|меня|мне|тебя|ти|ты|наш\w*|'
                  r'чат\w*|парол\w*|токен\w*|ключ\w*|кошел[её]к)\b|(?:\d{1,3}\.){3}\d{1,3}', body, re.I):
         return None
-    public = bool(re.search(r'\b(?:правда\s+ли|это\s+правда|ето\s+правда|кто\s+выиграл|'
+    public = bool(re.search(r'\b(?:правда\s+ли|это\s+правда|ето\s+правда|верно ли|правда что|миф ли|кто\s+выиграл|'
                             r'кто\s+победил|последние\s+новости)\b', body, re.I))
-    fresh = bool(re.search(r'\b(?:сейчас|сечас|сегодня|вчера|текущ\w*|актуальн\w*|последн\w*)\b', body, re.I))
+    fresh = bool(re.search(r'\b(?:сейчас|сечас|сегодня|вчера|на данный момент|на этой неделе|свежие новости|текущ\w*|актуальн\w*|последн\w*)\b', body, re.I))
     # Do not export an old dialogue to resolve "они/это". Clarify the public subject.
     without_time = re.sub(r'\b(?:а|они|он|она|оно|это|ето|стоят|стоит|сколько|сейчас|сечас|сегодня|вчера)\b', '', body, flags=re.I)
     named_subject = len(re.findall(r'[а-яёa-z]{3,}', without_time, re.I)) >= 1

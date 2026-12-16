@@ -65,6 +65,8 @@ class EvidenceArticle(HTMLParser):
         self.article_parts = []
         self.title = []
         self.table_depth = 0
+        self.published = ''
+        self.modified = ''
 
         self.feed(markup)
 
@@ -91,6 +93,13 @@ class EvidenceArticle(HTMLParser):
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
+        if tag in ('meta', 'time'):
+            key = (attrs.get('property') or attrs.get('name') or attrs.get('itemprop') or '').lower()
+            value = (attrs.get('content') or attrs.get('datetime') or '')[:40]
+            if key in ('article:published_time', 'datepublished', 'pubdate', 'date') and not self.published:
+                self.published = value
+            if key in ('article:modified_time', 'datemodified', 'last-modified') and not self.modified:
+                self.modified = value
 
         if tag == "tr":
             self.table_depth += 1
@@ -243,6 +252,15 @@ def select_evidence(text, query, limit=2500):
         if remaining < 50:
             break
 
+    # A short factual sentence often has the value or qualification in the next sentence.
+    if selected and limit - remaining < 70:
+        anchor = selected[0][0]
+        for i in (anchor + 1, anchor - 1):
+            if 0 <= i < len(fragments):
+                adjacent = fragments[i]
+                if adjacent.casefold() not in seen and len(adjacent)+2 <= remaining:
+                    selected.append((i, adjacent))
+                    break
     selected.sort()
 
     return "\n\n".join(
@@ -267,13 +285,15 @@ def evidence_is_relevant(text, query):
     if len(text.strip()) < 70:
         return False
 
-    wanted = evidence_words(query)
+    # Inflected forms of the same word must not count as two independent matches.
+    wanted = query_words(query) - {'сегодня','вчера','сейчас','сечас','новости','какой','какая',
+                                  'какие','сколько','текущий','последние','верно','today','yesterday'}
     found = evidence_words(text)
 
     if not wanted:
         return False
 
-    matches = wanted & found
+    matches = {word for word in wanted if evidence_words(word) & found}
 
     if len(matches) < min(2, len(wanted)):
         return False

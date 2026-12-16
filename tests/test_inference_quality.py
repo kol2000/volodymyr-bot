@@ -1161,7 +1161,7 @@ class InferenceQualityTests(unittest.TestCase):
         options.append(call.call_args.args[1]['options'])
         checker = FactChecker()
         data = dict(verdict='unclear', answer='подтвердить пока не получается.', sources=[1])
-        with patch.object(checker, 'evidence', return_value=([dict(id=1, title='Источник', text='текст', url='https://www.python.org/')], time.time())), \
+        with patch.object(checker, 'evidence', return_value=([dict(id=1, title='Источник', text='нет прямых данных', url='https://www.python.org/')], time.time())), \
                 patch('fact_check.http_json', return_value=self.result(json.dumps(data))) as call:
             checker.answer('проверка факта', self.config)
         options.append(call.call_args.args[1]['options'])

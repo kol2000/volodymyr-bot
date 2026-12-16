@@ -40,6 +40,11 @@ PUBLIC_SEARCH_MARKER = re.compile(
 )
 
 PRIVATE = re.compile(
+    r"\[(?:ссылка|почта|номер|токен)\]|"
+    r"\b(?:password|passwd|secret|bearer|authorization|cookie|api[_ -]?key|access[_ -]?token|"
+    r"секрет\w*|паспорт\w*|телефон\w*|снилс|адрес\s+проживания|личн\w+\s+переписк\w*)\b|"
+    r"\b(?:sk-|ghp_|github_pat_)[a-z0-9_-]{10,}|\b[a-z0-9_-]{32,}\b|"
+    r"\b(?:[a-f0-9]{0,4}:){3,}[a-f0-9:]+\b|"
     r"@|https?://|"
     r"\b(?:мой|моя|мо[её]|мои|меня|мне|"
     r"тебя|ти|ты|наш\w*|чат\w*|"

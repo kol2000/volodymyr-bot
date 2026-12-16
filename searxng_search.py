@@ -32,6 +32,9 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def search(query, limit=15):
+    from explicit_search import PRIVATE
+    if PRIVATE.search(query):
+        raise SearchError("private_query")
     query = " ".join(query.split())[:300]
 
     if len(query) < 4:
