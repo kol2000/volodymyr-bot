@@ -8,11 +8,13 @@ import uuid
 from contextlib import closing
 from pathlib import Path
 from currency_settings import DEFAULT_CURRENCIES, validate_currencies
+from persona import STYLES, LEVELS
 
 DEFAULT_TRIGGERS = ['бубуська','володька','рахиня','украина','война','киев','цаца','цацик',
                     'бубус','цацыг','хряк','свинья','сосатка','крым','крим','даг','москва',
                     'путин','путен','вова','свин','крым наш']
 DEFAULTS = {'currencies':DEFAULT_CURRENCIES,'trigger_words':DEFAULT_TRIGGERS,'reply_tone':'ironic','respond_questions':True,
+            'sarcasm':'normal',
             'smart_replies':False,'automatic':False,'activity_probability':0.03,'adaptive':True,
             'greetings_enabled':True,'rules':'','livefootball:enabled':False,
             'livefootball:videos:enabled':True,'livefootball:soccer365:enabled':True}
@@ -35,7 +37,9 @@ def validate(values):
                 terms.append(' '.join(term.casefold().split()))
             value=list(dict.fromkeys(terms))
         elif key=='reply_tone':
-            if value not in ('ironic','calm'):raise ValueError('Неизвестная манера ответа')
+            if not isinstance(value,str) or value not in (*STYLES,'auto'):raise ValueError('Неизвестная манера ответа')
+        elif key=='sarcasm':
+            if not isinstance(value,str) or value not in LEVELS:raise ValueError('Неизвестный уровень сарказма')
         elif key=='rules':
             if not isinstance(value,str) or len(value)>2800:raise ValueError('Правила: максимум 2800 символов')
         elif key=='activity_probability':

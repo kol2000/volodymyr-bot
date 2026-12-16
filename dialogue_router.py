@@ -4,6 +4,7 @@ import re
 import time
 
 from common import APIError
+import persona
 from conversation import CALL
 from inference import record_generation
 from inference_telemetry import measured_call
@@ -46,8 +47,11 @@ class DialogueRouter:
         compact = decision == 'short' and not job.get('_inference_calls')
         if compact:
             prompt = SHORT_PROMPT
+            if job.get('_sarcasm') == 'off':
+                prompt = 'Ответь по смыслу одной живой репликой до 15 слов. Без разметки.'
             if job.get('_calm'):
                 prompt += ' Спокойно и доброжелательно, без иронии и грубости.'
+            prompt += persona.instruction(job)
             payload = dict(payload, messages=[dict(role='system', content=prompt),
                           dict(role='user', content=CALL.sub('', job['text'].strip()))],
                           options=dict(payload['options'], num_predict=80))

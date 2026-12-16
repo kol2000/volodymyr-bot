@@ -84,6 +84,19 @@ class PanelTests(unittest.TestCase):
 
 
 class HTTPTests(PanelTests):
+    def test_persona_settings(self):
+        data = self.login()
+        self.assertEqual(data['settings']['sarcasm'], 'normal')
+        for mode in ('auto', 'calm', 'angry', 'commentator', 'analyst', 'expert', 'ironic'):
+            settings = {'reply_tone':mode, 'sarcasm':'high'}
+            body = {'settings':settings, 'revision':data['revision']}
+            self.assertEqual(self.call('/api/settings',body)[0],200)
+            data = self.call('/api/settings')[2]
+            for key, value in settings.items():
+                self.assertEqual(data['settings'][key],value)
+        for bad in ({'reply_tone':'invalid'}, {'sarcasm':[]}, {'sarcasm':True}):
+            self.assertEqual(self.call('/api/settings',{'settings':bad,'revision':data['revision']})[0],400)
+
     def test_smart_filter_is_independent_and_opt_in(self):
         data = self.login()
         self.assertFalse(data['settings']['smart_replies'])

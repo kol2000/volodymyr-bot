@@ -11,6 +11,7 @@ import sqlite3
 import threading
 import time
 import humor_context
+import persona
 from panel_settings import trigger_matches, apply_football_request
 from common import bubus_spelling
 from datetime import datetime
@@ -1247,9 +1248,16 @@ class Bot:
                     self.notify(chat_id, 'Подожди немного: действует пауза или очередь заполнена.')
 
     def generate(self, job):
+        tone = dialogue_tone(job['text'])
+        if not (job.get('utility') or job.get('random_quote')):
+            quiet = self.store.get(f'calm_until:{job["chat_id"]}:{job.get("user_id")}', 0) > time.time()
+            persona.select(job, self.store.get('reply_tone', 'ironic'),
+                           self.store.get('sarcasm', 'normal'), tone, quiet)
+            if job['_serious'] and job.get('automatic'):
+                return '__SILENCE__'
         if job.get('greeting') and not (job.get('_revision') or job.get('automatic') or job.get('utility')):
             choices = (('привет', 'рад тебя видеть', 'привет я тут', 'здравствуй')
-                       if self.store.get('reply_tone', 'ironic') == 'calm' else
+                       if job.get('_calm') else
                        ('привет шо у тебя', 'здоровеньки були', 'о привет давай рассказывай', 'салют я на связи'))
             previous = {answer_key(t) for t in self.store.recent_answers(job['chat_id'], limit=3)}
             job['_local_reply'] = 'greeting'
@@ -1265,8 +1273,6 @@ class Bot:
                     job['_local_reply'] = 'arithmetic'
                     job.setdefault('_metrics', {})['arithmetic'] = 1
                     return local
-            job['_calm'] = (self.store.get('reply_tone', 'ironic') == 'calm' or
-                            self.store.get(f'calm_until:{job["chat_id"]}:{job.get("user_id")}', 0) > time.time())
         if self.is_thoughtful(job):
             return self.generate_thoughtful(job)
         previous = self.store.recent_model_answers(job['chat_id'], limit=30)
@@ -1323,10 +1329,7 @@ class Bot:
                 'current_request': job['text']}
         data['conversation_roles'] = dialogue_roles(clean_text(job['text']))
         data['reply_brief'] = banter_brief(data['conversation_roles'])
-        tone = dialogue_tone(job['text'])
-        if self.store.get('reply_tone','ironic')=='calm':
-            tone='calm'
-        if self.store.get(f'calm_until:{job["chat_id"]}:{job.get("user_id")}',0)>time.time():
+        if job.get('_calm') or job.get('_sarcasm') == 'off':
             tone = 'calm'
         data['reply_tone'] = tone
         data['reply_context'] = humor_context.reply_context(self.store,job,nickname_call)
@@ -1366,8 +1369,10 @@ class Bot:
         for attempt in range(2):
             if self.superseded(job):
                 return None
-            prompt = self.manual_prompt + '\n' + data['reply_brief'] if direct_reply else self.prompt
-            prompt += '\n' + humor_context.RULES
+            prompt = persona.manual_prompt(self.manual_prompt, job) + '\n' + data['reply_brief'] if direct_reply else self.prompt
+            if job.get('_sarcasm') != 'off' and job.get('_persona') != 'commentator':
+                prompt += '\n' + humor_context.RULES
+            prompt += persona.instruction(job)
             cues = turn_context.guidance(job['text'])
             if cues:
                 prompt += '\n' + cues
@@ -1386,7 +1391,9 @@ class Bot:
                            'Верни только реплику без @упоминания: адресат добавляется программой.')
             if attempt:
                 prompt += '\nПредыдущий вариант не подошёл. Дай новую готовую реплику на 3–12 слов одной строкой по теме current_request. Без анализа, пояснений и оскорблений защищённых групп. Не повторяй уже сказанные реплики, даже с другой пунктуацией.'
-                if reason in ('humor_meta_preface','repeated_banter_opening'):
+                if reason == 'unsupported_detail':
+                    prompt += '\nУбери добавленные подробности. Отреагируй только на слова собеседника.'
+                if reason in ('humor_meta_preface','repeated_banter_opening','repeated_banter_ending','tone_mismatch'):
                     prompt += '\nСразу ответь по смыслу без объявления шутки. Смени заход и конструкцию, не добавляй новый эпитет к старой фразе.'
                 if reason == 'unconnected_particles':
                     prompt += '\nСформулируй одно законченное предложение обычным русским языком. Поддень конкретную мысль собеседника, не демонстрируй набор ругательств.'
@@ -1458,6 +1465,7 @@ class Bot:
             else:
                 reason = response_problem(answer, previous, subject)
                 if not reason:reason=humor_context.style_problem(answer,job['text'],previous)
+                if not reason:reason=persona.problem(answer,job,previous)
                 if not reason and direct_reply and tone == 'calm' and re.search(r'\b(?:дурак|идиот|мудак|сука|заткнись|сам\s+виноват)\b',answer,re.I):
                     reason = 'tone_mismatch'
                 if not reason:
@@ -1594,8 +1602,9 @@ class Bot:
                 instruction=('Продолжи последний ответ в dialogue или quoted_message. '
                              'При обратном условии измени только указанное условие; остальные сведения сохрани. '
                              'Если непонятно, какое условие обратить, уточни его.'))
-        data['detail'] = 'detailed' if job.get('detailed') else 'brief'
-        data['reply_tone'] = 'calm' if dialogue_tone(job['text'])=='calm' else 'explanatory'
+        detailed = job.get('detailed') or (job.get('_persona') == 'expert' and job.get('response_control') != 'concise')
+        data['detail'] = 'detailed' if detailed else 'brief'
+        data['reply_tone'] = 'calm' if job.get('_calm') or dialogue_tone(job['text'])=='calm' else 'explanatory'
         control = job.get('response_control')
         if control:
             data['response_control'] = control
@@ -1659,6 +1668,8 @@ class Bot:
             if self.superseded(job):
                 return None
             prompt = (STANDARD_PROMPT if question_style == 'standard' else NEUTRAL_PROMPT) if neutral else QUESTION_PROMPT
+            if question_style == 'standard' and job.get('_sarcasm') == 'off':
+                prompt = NEUTRAL_PROMPT
             cues = turn_context.guidance(job['text'])
             if cues:
                 prompt += '\n' + cues
@@ -1701,7 +1712,7 @@ class Bot:
             if attempt and correction_candidate:
                 retry_data['correction_candidate'] = correction_candidate
                 job.setdefault('_correction_attempts', []).append(attempt + 1)
-            if (self.performance and not attempt and not cues and question_style == 'standard'
+            if (self.performance and not attempt and not cues and not detailed and question_style == 'standard'
                     and complexity(job) != 'context' and not contextual_request(job['text'])
                     and ai_performance.standalone(data)):
                 prompt = ai_performance.BRIEF
@@ -1710,12 +1721,14 @@ class Bot:
                     retry_data['reply_tone'] = 'calm'
                     prompt += '\nОтветь спокойно без подколов.'
                 job.setdefault('_metrics', {})['brief_question'] = 1
+            if question_style == 'standard':
+                prompt += persona.instruction(job)
             try:
                 result = self.call_model(job, {
                     'model': self.config['model'], 'stream': False, 'keep_alive': '24h',
                     'messages': [{'role': 'system', 'content': prompt},
                                  {'role': 'user', 'content': json.dumps(retry_data, ensure_ascii=False)}],
-                    'options': runner_options(num_predict=768 if reason == 'length_limit' else 160 if control == 'concise' else 512 if job.get('detailed') else 256,
+                    'options': runner_options(num_predict=768 if reason == 'length_limit' else 160 if control == 'concise' else 512 if detailed else 256,
                                               temperature=0.6 if reason in ('repeated_response','stale_context','repeated_opening') else 0.35,
                                               repeat_penalty=1.08),
                 }, timeout=120)
@@ -1737,6 +1750,7 @@ class Bot:
             else:
                 answer=render_answer(answer.strip())
                 reason = answer_problem(answer, thoughtful=True)
+                if not reason:reason=persona.problem(answer,job,[], explanation=True)
                 if not reason and turn_context.contradicts_correction(job['text'], answer):
                     reason = 'contradictory_correction'
                 if not reason and answer.strip() == '__SILENCE__':
@@ -1783,6 +1797,10 @@ class Bot:
         return None
 
     def fallback_answer(self, job):
+        if job.get('_serious'):
+            return 'Я тут. Слушаю тебя.'
+        if job.get('_sarcasm') == 'off' or job.get('_persona') in ('expert','commentator'):
+            return 'Сейчас не получилось ответить. Давай ещё раз.'
         previous = self.store.recent_model_answers(job['chat_id'], limit=30)
         previous_keys = {answer_key(text) for text in previous}
         memory_rejected_twice = (
@@ -2016,7 +2034,8 @@ class Bot:
                 answer = bubus_spelling(answer)
             send_started = time.monotonic()
             from casual_stickers import choose as choose_sticker, send as send_sticker
-            sticker = choose_sticker(self.store, job, thoughtful, utility, self.random)
+            sticker = (None if job.get('_sarcasm') == 'off' or job.get('_persona') == 'expert'
+                       else choose_sticker(self.store, job, thoughtful, utility, self.random))
             sent = (send_sticker(self.telegram, chat_id, sticker, job['reply_to']) if sticker
                     else self.telegram.send(chat_id, answer, job['reply_to']))
             if getattr(answer, 'prediction_buttons', None) and not sticker:
