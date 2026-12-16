@@ -39,7 +39,7 @@ class ParallelQueueTests(unittest.TestCase):
                 bot.jobs,
             )
 
-        for kind in ("weather", "currency", "links"):
+        for kind in ("weather", "currency", "links", "visual"):
             self.assertIs(
                 bot.select_job_queue({"kind": kind}),
                 bot.utility_jobs,
@@ -52,7 +52,7 @@ class ParallelQueueTests(unittest.TestCase):
             bot.select_job_queue(None), bot.jobs
         )
 
-        for kind in ("summary", "factcheck", "links"):
+        for kind in ("summary", "factcheck", "links", "visual"):
             self.assertIs(
                 bot.select_job_queue({"kind": kind}),
                 bot.analytics_jobs,
@@ -60,7 +60,7 @@ class ParallelQueueTests(unittest.TestCase):
 
         for kind in (
             "weather", "currency", "football",
-            "visual", "memory_add",
+            "memory_add", "football_prediction",
         ):
             self.assertIs(
                 bot.select_job_queue({"kind": kind}),
@@ -101,7 +101,7 @@ class ParallelQueueTests(unittest.TestCase):
             "utility": {"kind": "summary"},
         }
 
-        bot.analytics_jobs.put_nowait(job)
+        bot.select_job_queue(job["utility"]).put_nowait(job)
 
         worker = threading.Thread(
             target=bot.analytics_worker,
@@ -117,7 +117,7 @@ class ParallelQueueTests(unittest.TestCase):
             self.assertEqual(bot.analytics_kind, "summary")
 
             bot.jobs.put_nowait({"kind": "dialogue"})
-            bot.utility_jobs.put_nowait({"kind": "weather"})
+            bot.select_job_queue({"kind": "weather"}).put_nowait({"kind": "weather"})
 
             self.assertEqual(
                 bot.jobs.get_nowait()["kind"],

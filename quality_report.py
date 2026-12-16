@@ -48,6 +48,9 @@ def quality_report(store, chat):
     lines = ['Качество Бубуса · последние 7 дней (до 2000 обработок)',f'Обработок: {len(rows)}; отправлено: {sum(r[1]=="sent" for r in rows)}']
     lines.append(f'Отправка не подтверждена: {sum(r[1]=="send_uncertain" for r in rows)}; без отправки: {sum(r[1]=="not_sent" for r in rows)}')
     measurements=[json.loads(row[2]) for row in rows]
+    greetings = sum(m.get('local_greeting', 0) for m in measurements)
+    if greetings:
+        lines.append(f'Приветствий без вызова модели: {greetings}')
     lines.append(f'Ошибок вызова модели: {sum(m.get("model_errors",0) for m in measurements)}; резервных ответов: {sum(m.get("fallback_answers",0) for m in measurements)}')
     lines.append('Замечания участников: '+('; '.join(f'{LABELS.get(r,r)}: {n}' for r,n in issues) or 'нет'))
     rejects = Counter(reason for _,_,_,raw in rows for reason in json.loads(raw))

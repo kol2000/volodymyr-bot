@@ -21,6 +21,7 @@ from chat_services import ChatServices, ServiceError, service_error_reply, servi
 from community import (COMMUNITY_COMMANDS, GREETINGS, OWNER_FEATURES, community_request,
                        help_text, period_start, statistics_text, summary_excerpt, summary_text)
 from retrieval import build_index, find_examples, random_candidates
+from conversation import simple_greeting
 from feedback import praise_signal, rating_signal, relevant_approved, salary_acknowledgement
 from question_answers import (PROMPT as QUESTION_PROMPT, NEUTRAL_PROMPT, STANDARD_PROMPT, FALLBACKS as QUESTION_FALLBACKS,
                               ends_question, thoughtful_request, answer_style, substantive_style, short_topic_clarification)
@@ -706,7 +707,7 @@ class Bot:
     def enqueue(self, chat_id, text='', reply_to=None, automatic=False, random_quote=False,
                 trigger_words=None, utility=None, tease_target=None, quoted_message='',
                 user_id=None, speaker='', dialogue_id=None, detailed=False, force_thoughtful=False,
-                response_control=None, revision=False, reply_parent=None):
+                response_control=None, revision=False, reply_parent=None, greeting=False):
         if not self.allowed(chat_id):
             return False
         with self.lock:
@@ -753,6 +754,7 @@ class Bot:
                                      'quoted_message': clean_text(quoted_message)[:1000] if thoughtful else '',
                                      'user_id': user_id, 'speaker': clean_text(speaker)[:80],
                                      'dialogue_id': dialogue_id, 'detailed': detailed,
+                                     'greeting': greeting,
                                      'response_control': response_control or inline_control(text),
                                      '_revision': 0, '_request_ids': [reply_to],
                                      'queued_at': time.time()}
@@ -1193,11 +1195,21 @@ class Bot:
                                 dialogue_id=dialogue_id, detailed=detailed,
                                 response_control=control, revision=amendment_request(argument) or bool(control) or detailed,
                                 reply_parent=reply.get('message_id'),
+                                greeting=not (reply or utility or visual or dialogue_id or control or detailed)
+                                and (private or mentioned or called or command == '/bubus')
+                                and simple_greeting(argument),
                                 force_thoughtful=bool(detailed or control or (dialogue_id and (explanation_reply or followup)))):
                 if owner and private:
                     self.notify(chat_id, 'Подожди немного: действует пауза или очередь заполнена.')
 
     def generate(self, job):
+        if job.get('greeting') and not (job.get('_revision') or job.get('automatic') or job.get('utility')):
+            choices = (('привет', 'рад тебя видеть', 'привет я тут', 'здравствуй')
+                       if self.store.get('reply_tone', 'ironic') == 'calm' else
+                       ('привет шо у тебя', 'здоровеньки були', 'о привет давай рассказывай', 'салют я на связи'))
+            previous = {answer_key(t) for t in self.store.recent_answers(job['chat_id'], limit=3)}
+            job['_local_reply'] = 'greeting'
+            return next(t for t in choices if answer_key(t) not in previous)
         clarification=short_topic_clarification(job['text']) if not job.get('automatic') and not job.get('utility') else None
         if clarification:
             job['_local_reply']='clarification'
@@ -1847,6 +1859,8 @@ class Bot:
                             type(error).__name__)
                 answer = None
         job['_metrics']['answer_seconds'] = round(time.monotonic() - generation_started, 3)
+        if job.get('_local_reply') == 'greeting':
+            job['_metrics']['local_greeting'] = 1
         if self.superseded(job):
             LOG.info('Устаревший ответ заменён обработкой уточнения')
             return
@@ -1976,7 +1990,7 @@ class Bot:
         kind = (utility or {}).get('kind')
 
         if self.parallel_queues and kind in (
-            'summary', 'factcheck', 'links'
+            'summary', 'factcheck', 'links', 'visual'
         ):
             return self.analytics_jobs
 

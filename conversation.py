@@ -1,6 +1,15 @@
 """Cheap, conservative dialogue routing before CPU inference."""
 import re
 
+
+def simple_greeting(text):
+    """Only a standalone salutation. Addressing is checked by the caller."""
+    return bool(re.fullmatch(
+        r'(?:(?:бубус|бубс|бубуська|володька|володько)[ ,:!]+)?'
+        r'(?:привет(?:ик)?|здарова|здорова|здравствуй(?:те)?|доброе утро|добрый (?:день|вечер))'
+        r'[!. )👋]*', text.strip(), re.I))
+
+
 CALL = re.compile(r'^\s*(?:(?:@[a-z0-9_]+|бубус|бубуська|володька|володько)[\s,:!]+)+', re.I)
 CONTROLS = {'короче': 'concise', 'покороче': 'concise', 'кратко': 'concise',
             'объясни нормально': 'plain', 'объясни проще': 'plain',

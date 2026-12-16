@@ -32,12 +32,20 @@ def consider(bot,now=None):
     return bot.enqueue(chat,humans[-1]['text'],humans[-1]['id'],automatic=True)
 
 
+def activity_context(rows):
+    speakers = {}
+    return [dict(id=r['id'], speaker=speakers.setdefault(r.get('user_id'), len(speakers)+1)
+                 if r['human'] else 'bot', text=r['text']) for r in rows]
+
+
 def evaluate(config,rows,call=http_json):
     if not rows:return None
     try:
         from inference_telemetry import measured_call
         result=measured_call('activity', 'primary', call, config['ollama_url']+'/api/chat',dict(model=config['model'],stream=False,format='json',
-            messages=[dict(role='system',content=PROMPT),dict(role='user',content=json.dumps(rows,ensure_ascii=False))],
+            messages=[dict(role='system',content=PROMPT + ' Номер speaker обозначает человека, bot — Бубуса. '
+                           'Если молчишь, верни только {"speak":false} без других полей.'),
+                      dict(role='user',content=json.dumps(activity_context(rows),ensure_ascii=False,separators=(',',':')))],
             options=runner_options(num_predict=220,temperature=.1)),timeout=60)
         choice=json.loads(result.get('message',{}).get('content',''))
         if not isinstance(choice,dict) or choice.get('speak') is not True:return None
