@@ -4,6 +4,7 @@ import json
 import time
 from common import APIError,http_json
 from inference import runner_options
+from turn_context import avoid_auto
 from live_football import MOSCOW
 
 KINDS={'discussion','football','humor','memory','factcheck'}
@@ -21,6 +22,7 @@ def consider(bot,now=None):
     if not bot.auto_eligible(chat,now) or bot.auto_pending or bot.active_job or bot.active_utility or getattr(bot, 'active_analytics', False) or bot.pending_requests:return False
     rows=recent(bot.store,chat,now);humans=[r for r in rows if r['human'] and not r['text'].startswith(('/', '['))]
     if not humans or not 15<=now-humans[-1]['timestamp']<=180:return False
+    if bot.store.get('smart_replies', False) and avoid_auto(humans[-1]['text']):return False
     if len(humans)<2 and len(humans[-1]['text'])<80:return False
     state=bot.store.get(f'situation:checks:{chat}',{})
     day=datetime.fromtimestamp(now,MOSCOW).date().isoformat()
@@ -63,7 +65,10 @@ def evaluate(config,rows,call=http_json):
 
 def prepare(bot,job):
     rows=recent(bot.store,job['chat_id'],time.time())
+    smart = bot.store.get('smart_replies', False)
+    if smart and any(avoid_auto(r['text']) for r in rows[-3:] if r['human']):return False
     choice=evaluate(bot.config,rows)
+    if smart and choice and avoid_auto(choice['target']['text']):return False
     bot.store.set(f'situation:last:{job["chat_id"]}',dict(at=time.time(),decision=choice['kind'] if choice else 'silence'))
     if not choice:return False
     target=choice.pop('target')

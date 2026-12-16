@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import contextlib
 import ai_performance
+import turn_context
 import json
 import logging
 import queue
@@ -675,6 +676,7 @@ class Bot:
         self.football_posts = FootballPosts(self.store, self.goal_videos, self.telegram)
         self.lock = threading.Lock()
         self.pending_requests = {}
+        self.last_dialogue_request = {}
         self.auto_pending = False
         self.active_job = False
         self.active_utility = False
@@ -743,6 +745,16 @@ class Bot:
                 fingerprint = ' '.join(text.casefold().split()) if fast_utility else ''
                 duplicate = (isinstance(previous,dict) and previous.get('text') == fingerprint
                              and time.time()-previous.get('at',0)<2) if fast_utility else time.time()-previous<15
+                # Let separate participants queue independent questions. Actual
+                # sends still wait for the shared group quota in reserve_utility_send.
+                if (duplicate and not utility and not random_quote and user_id
+                        and (force_thoughtful or thoughtful_request(text))):
+                    now = time.time()
+                    self.last_dialogue_request = {k:v for k,v in self.last_dialogue_request.items() if now-v[0]<15}
+                    current = self.last_dialogue_request.get(key)
+                    other = any(k[0] == chat_id and k != key for k in self.last_dialogue_request)
+                    if (not current and other) or (dialogue_id and not pending and current and current[1] != hash(text)):
+                        duplicate = False
                 if duplicate:
                     self.record_skip(chat_id, 'request_cooldown')
                     return False
@@ -769,6 +781,9 @@ class Bot:
                 target_queue.put_nowait(job)
                 if not automatic and not utility and type(user_id) is int and user_id > 0:
                     self.pending_requests[key] = job
+                    if len(self.last_dialogue_request) >= 64:
+                        self.last_dialogue_request.pop(next(iter(self.last_dialogue_request)))
+                    self.last_dialogue_request[key] = (time.time(), hash(text))
             except queue.Full:
                 if not automatic:
                     self.record_skip(chat_id, 'queue_full')
@@ -1049,7 +1064,8 @@ class Bot:
                 self.store.link_feedback(sent, chat_id, reply.get('message_id'), quoted)
             LOG.info('Получена оценка ответа; результат=%s', result)
             return
-        mentioned = bool(self.username and re.search(r'@' + re.escape(self.username) + r'\b', text, re.I))
+        visible = turn_context.visible_text(message, text)
+        mentioned = bool(self.username and re.search(r'@' + re.escape(self.username) + r'\b', visible, re.I))
         if command == '/quality':
             self.notify(chat_id,quality_report(self.store,self.store.get('chat_id',chat_id)) if owner else 'Сводка качества доступна владельцу.',message['message_id'])
             return
@@ -1110,10 +1126,28 @@ class Bot:
         if not command and not mentioned and re.fullmatch(r'(?:@[a-z0-9_]*bot\s*)+', text.strip(), re.I):
             return
         triggers = trigger_matches(text,self.store.get('trigger_words'),TRIGGER_PATTERN,TRIGGER_FORMS)
-        called = bool(re.match(r'^\s*(?:бубус|бубс|бубуська|володька|володько)\b', text, re.I))
+        smart = self.store.get('smart_replies', False)
+        called = bool(re.match(r'^' + turn_context.NAMES + r'\b', visible, re.I))
+        if not command and not private and not mentioned:
+            if turn_context.OTHER.match(visible) or (not visible and text.strip() and not reply_to_bot):
+                return
+            if turn_context.REPORT.match(visible) and not reply_to_bot:
+                return
+            if turn_context.implicit_target(visible):
+                called = True
+            if reply and not reply_to_bot and not called:
+                return
+            if smart and not called and turn_context.RHETORICAL.fullmatch(visible):
+                return
+        reset_topic = turn_context.topic_change(argument)
         question_call = self.store.get('respond_questions',True) and not command and called and ends_question(argument)
         session_id = self.store.session(chat_id, user_id)
+        if reset_topic and session_id and not reply:
+            called = True
+        if reset_topic or (reply and not reply_to_bot):
+            session_id = None
         followup = bool(FOLLOWUP.match(FEATURE_CALL.sub('', argument)) or elliptical_followup(argument) or amendment_request(argument))
+        followup = followup or turn_context.continuation(argument)
         if session_id and self.store.answer_mode(chat_id,session_id)=='football' and football_followup(argument):
             followup=True
         if session_id and self.store.answer_mode(chat_id,session_id)=='football_prediction' and prediction_followup(argument):
@@ -1126,6 +1160,9 @@ class Bot:
             followup=followup or contextual_request(argument)
         explanation_reply = reply_to_bot and self.store.answer_mode(chat_id, reply.get('message_id')) in ('question', 'factcheck')
         dialogue_id = reply.get('message_id') if reply_to_bot else session_id if followup and not reply else None
+        if reset_topic:
+            dialogue_id = None
+            explanation_reply = False
         addressed = private or mentioned or reply_to_bot or called or question_call or bool(session_id and followup) or pending_followup or control_call
         personal_memory.observe(self.store, chat_id, user_id, text, message['message_id'], addressed=addressed)
         prediction_context = self.store.get(f'prediction:context:{chat_id}:{dialogue_id}') if dialogue_id else None
@@ -1196,7 +1233,7 @@ class Bot:
             if not self.enqueue(chat_id, argument, message['message_id'],
                                 random_quote=(command == '/bubus' and not argument.strip()),
                                 trigger_words=triggers, utility=utility,
-                                quoted_message=reply.get('text') or reply.get('caption') or '',
+                                quoted_message='' if reset_topic else reply.get('text') or reply.get('caption') or '',
                                 user_id=user_id, speaker=message.get('from', {}).get('first_name', 'участник'),
                                 dialogue_id=dialogue_id, detailed=detailed,
                                 response_control=control, revision=amendment_request(argument) or bool(control) or detailed,
@@ -1204,7 +1241,8 @@ class Bot:
                                 greeting=not (reply or utility or visual or dialogue_id or control or detailed)
                                 and (private or mentioned or called or command == '/bubus')
                                 and simple_greeting(argument),
-                                force_thoughtful=bool(detailed or control or (dialogue_id and (explanation_reply or followup)))):
+                                force_thoughtful=bool(detailed or control or (dialogue_id and (explanation_reply or followup))
+                                                      or (pending_followup and turn_context.CORRECTION.match(turn_context.body(argument))))):
                 if owner and private:
                     self.notify(chat_id, 'Подожди немного: действует пауза или очередь заполнена.')
 
@@ -1292,6 +1330,10 @@ class Bot:
             tone = 'calm'
         data['reply_tone'] = tone
         data['reply_context'] = humor_context.reply_context(self.store,job,nickname_call)
+        if turn_context.topic_change(job['text']):
+            data['reply_context'] = []
+            data['live_context'] = []
+            context = []
         data['recent_replies_to_avoid'] = [] if nickname_call else humor_context.recent_phrases(previous)
         if data['reply_context']:
             data['live_context'] = []  # Explicit reply outranks unrelated crowd chatter.
@@ -1326,6 +1368,9 @@ class Bot:
                 return None
             prompt = self.manual_prompt + '\n' + data['reply_brief'] if direct_reply else self.prompt
             prompt += '\n' + humor_context.RULES
+            cues = turn_context.guidance(job['text'])
+            if cues:
+                prompt += '\n' + cues
             if data['current_participant']:
                 prompt += '\n' + PERSONAL_RULES
             if job.get('situation'):
@@ -1512,8 +1557,15 @@ class Bot:
         called=answer_key(job['text']).split()
         fresh_call=bool(called) and all(word in TRIGGER_FORMS for word in called)
         quoted='' if fresh_call else clean_text(job.get('quoted_message',''))[:1000]
+        dialogue, quoted = turn_context.corrected_thread(dialogue, job['text'], quoted)
         if fresh_call:
             dialogue=[]
+        if (not dialogue and not quoted and turn_context.REFERENT.match(turn_context.body(job['text']))
+                and re.fullmatch(r'(?:а )?(?:он|она|оно|они|его|ему|её|их)(?: (?:где|когда|кто|почему))?[?!. ]*',
+                                 turn_context.body(job['text']), re.I)):
+            job['_local_reply'] = 'clarification'
+            job['_clarification_reason'] = 'missing_dialogue_anchor'
+            return render_answer('О ком именно речь?')
         followup_kind = elliptical_followup(job['text'])
         if followup_kind and not (quoted or dialogue):
             if self.superseded(job):
@@ -1531,6 +1583,8 @@ class Bot:
                                  before_id=job.get('reply_to'),max_age=600,human_only=True,
                                  user_id=job.get('user_id') if contextual_request(job['text']) else None),
                                  job['text'],quoted,dialogue,fresh_call)
+        if turn_context.topic_change(job['text']):
+            context = []
         data = {'mode': 'question', 'current_request': clean_text(job['text'])[:2000],
                 'quoted_message':quoted,'live_context':context,'dialogue':dialogue,
                 'context_scope':'reply' if quoted or dialogue else 'followup' if context and contextual_request(job['text']) else 'current_request'}
@@ -1605,6 +1659,9 @@ class Bot:
             if self.superseded(job):
                 return None
             prompt = (STANDARD_PROMPT if question_style == 'standard' else NEUTRAL_PROMPT) if neutral else QUESTION_PROMPT
+            cues = turn_context.guidance(job['text'])
+            if cues:
+                prompt += '\n' + cues
             if data['current_participant']:
                 prompt += '\n' + PERSONAL_RULES
             if data['reply_tone']=='calm':
@@ -1628,6 +1685,8 @@ class Bot:
                                f'максимум {word_limit} слов. Оставь главную мысль без списка советов.')
                 if reason == 'lost_uncertainty':
                     prompt += '\nСохрани степень уверенности исходного ответа: возможная причина остаётся возможной. Не превращай предположение в установленный диагноз.'
+                if reason == 'contradictory_correction':
+                    prompt += '\nНе отрицай предмет уточнения в начале, чтобы затем подтвердить его. Сформулируй один непротиворечивый ответ.'
                 if reason == 'unsupported_certainty':
                     guidance = diagnostic_retry_guidance(failed_rule)
                     prompt += '\n' + guidance if guidance else ('\nУбери бездоказательный диагноз и обещания. Назови возможные причины '
@@ -1642,7 +1701,7 @@ class Bot:
             if attempt and correction_candidate:
                 retry_data['correction_candidate'] = correction_candidate
                 job.setdefault('_correction_attempts', []).append(attempt + 1)
-            if (self.performance and not attempt and question_style == 'standard'
+            if (self.performance and not attempt and not cues and question_style == 'standard'
                     and complexity(job) != 'context' and not contextual_request(job['text'])
                     and ai_performance.standalone(data)):
                 prompt = ai_performance.BRIEF
@@ -1678,6 +1737,8 @@ class Bot:
             else:
                 answer=render_answer(answer.strip())
                 reason = answer_problem(answer, thoughtful=True)
+                if not reason and turn_context.contradicts_correction(job['text'], answer):
+                    reason = 'contradictory_correction'
                 if not reason and answer.strip() == '__SILENCE__':
                     reason = 'silence_on_direct_request'
                 if not reason:

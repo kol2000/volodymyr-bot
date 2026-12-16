@@ -13,7 +13,7 @@ DEFAULT_TRIGGERS = ['бубуська','володька','рахиня','укр
                     'бубус','цацыг','хряк','свинья','сосатка','крым','крим','даг','москва',
                     'путин','путен','вова','свин','крым наш']
 DEFAULTS = {'currencies':DEFAULT_CURRENCIES,'trigger_words':DEFAULT_TRIGGERS,'reply_tone':'ironic','respond_questions':True,
-            'automatic':False,'activity_probability':0.03,'adaptive':True,
+            'smart_replies':False,'automatic':False,'activity_probability':0.03,'adaptive':True,
             'greetings_enabled':True,'rules':'','livefootball:enabled':False,
             'livefootball:videos:enabled':True,'livefootball:soccer365:enabled':True}
 

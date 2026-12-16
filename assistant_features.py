@@ -138,6 +138,10 @@ class FeatureStore:
                 if not text:
                     break
                 chain.append(dict(speaker=speaker, text=text, human=bool(human)))
+                if human:
+                    from turn_context import topic_change
+                    if topic_change(text):
+                        break
                 budget -= len(text)
                 if not parent and not human and request and budget > 0:
                     chain.append(dict(speaker='собеседник', text=request[:min(600, budget)], human=True))

@@ -1,4 +1,5 @@
 import http.client
+from contextlib import closing
 import json
 import sqlite3
 import tempfile
@@ -18,7 +19,7 @@ class PanelTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory()
         self.path=Path(self.temp.name)/'bot.sqlite3'
-        with sqlite3.connect(self.path) as db:
+        with closing(sqlite3.connect(self.path)) as db, db:
             db.execute('CREATE TABLE settings(key TEXT PRIMARY KEY,value TEXT)')
             db.executemany('INSERT INTO settings VALUES (?,?)',[
                 ('chat_id','-100'),('token','"SECRET"'),('bank','991'),
@@ -83,6 +84,18 @@ class PanelTests(unittest.TestCase):
 
 
 class HTTPTests(PanelTests):
+    def test_smart_filter_is_independent_and_opt_in(self):
+        data = self.login()
+        self.assertFalse(data['settings']['smart_replies'])
+        for enabled in (True, False):
+            body = {'settings': {'smart_replies': enabled}, 'revision': data['revision']}
+            self.assertEqual(self.call('/api/settings', body)[0], 200)
+            updated = self.call('/api/settings')[2]
+            self.assertEqual(updated['settings']['smart_replies'], enabled)
+            for key in ('respond_questions', 'automatic', 'trigger_words'):
+                self.assertEqual(updated['settings'][key], data['settings'][key])
+            data = updated
+
     def test_authenticated_overview_has_no_write_endpoint(self):
         self.login()
         self.server.overview=SimpleNamespace(read=lambda:dict(checked=1,errors=[]))
