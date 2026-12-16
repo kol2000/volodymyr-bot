@@ -70,6 +70,13 @@ class Dialogue(unittest.TestCase):
             self.t.bot.generate(job)
         return call.call_args_list[0].args[1]['messages'][0]['content']
 
+    def test_virtual_mood(self):
+        self.t.store.set('reply_tone','ironic')
+        self.t.store.set('virtual_mood','good')
+        self.assertIn('оптимизмом',self.prompt('Бубус, как дела?'))
+        self.assertNotIn('оптимизмом',self.prompt('Бубус, как работает термос?'))
+        self.assertNotIn('оптимизмом',self.prompt('Бубус, мне очень плохо'))
+
     def test_panel_length(self):
         self.t.store.set('answer_length','brief')
         self.assertIn('одном-двух',self.prompt('Бубус, как работает термос?'))

@@ -19,7 +19,7 @@ LABELS = {'question':'вопросы','parody':'диалог','automatic':'са�
 def version():
     # Hash only the deployment's static instructions and builders, never personal context.
     h = hashlib.sha256()
-    for name in ('prompt.txt','manual_reply_prompt.txt','question_answers.py','persona.py',
+    for name in ('prompt.txt','manual_reply_prompt.txt','question_answers.py','persona.py','mood.py',
                  'humor_context.py','turn_context.py','ai_performance.py','dialogue_router.py',
                  'fact_check.py','bot.py','link_reader.py','visual_context.py'):
         path = ROOT / name

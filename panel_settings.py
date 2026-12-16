@@ -1,5 +1,6 @@
 """Allowlisted live settings shared with the local administration panel."""
 import hashlib
+import mood
 import json
 import re
 import sqlite3
@@ -14,7 +15,7 @@ DEFAULT_TRIGGERS = ['бубуська','володька','рахиня','укр
                     'бубус','цацыг','хряк','свинья','сосатка','крым','крим','даг','москва',
                     'путин','путен','вова','свин','крым наш']
 DEFAULTS = {'currencies':DEFAULT_CURRENCIES,'trigger_words':DEFAULT_TRIGGERS,'reply_tone':'ironic','respond_questions':True,
-            'sarcasm':'normal',
+            'sarcasm':'normal','virtual_mood':'off',
             'answer_length':'auto','dialogue_models':'auto','auto_factcheck':True,
             'smart_replies':False,'automatic':False,'activity_probability':0.03,'adaptive':True,
             'greetings_enabled':True,'rules':'','livefootball:enabled':False,
@@ -41,6 +42,8 @@ def validate(values):
             if not isinstance(value,str) or value not in (*STYLES,'auto'):raise ValueError('Неизвестная манера ответа')
         elif key=='sarcasm':
             if not isinstance(value,str) or value not in LEVELS:raise ValueError('Неизвестный уровень сарказма')
+        elif key=='virtual_mood':
+            if value not in mood.MODES:raise ValueError('Неизвестное настроение')
         elif key=='answer_length':
             if value not in ('auto','brief','detailed'):raise ValueError('Неизвестная длина ответа')
         elif key=='dialogue_models':

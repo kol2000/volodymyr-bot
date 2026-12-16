@@ -47,6 +47,10 @@
     });
     if(s)list.push(row('SearXNG',status(s.search)[0],'Состояние сервиса поиска','status-pill '+status(s.search)[1]));
     rows('ai-services',list,'Проверка сервисов недоступна');
+    const policy=snapshot?.settings.virtual_mood;
+    const current=policy==='auto'?d.mood:policy;
+    const label=$('virtual_mood').querySelector('option[value="'+current+'"]')?.textContent||'—';
+    $('ai-stats').lastElementChild.append(node('small','Настроение · '+label));
     rows('ai-load',[row('Процессор',cpu.vm_cpu_percent!=null?fmt(cpu.vm_cpu_percent)+'%':'—'),
       row('Занятая память',cpu.vm_ram_mib!=null?fmt(cpu.vm_ram_mib/1024)+' ГиБ':'—')]);
     rows('ai-queues',q?q.queues.map(([size,max,on],i)=>row(['Диалог','Аналитика','Команды'][i],

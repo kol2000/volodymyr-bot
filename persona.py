@@ -1,5 +1,6 @@
 """Stateless choice of expression for dialogue. Never selects a model or a data source."""
 import re
+import mood
 
 STYLES = {
     'ironic': 'Спорь с мыслью по существу. Для шутки зацепись за конкретную деталь.',
@@ -54,11 +55,14 @@ def select(job, mode, level, tone, quiet=False):
 
 def instruction(job):
     mode = job.get('_persona')
+    cue = mood.CUES.get(job.get('_mood'))
+    if cue and job.get('_chat_activity'):
+        cue += ' Сейчас ты читаешь вопрос и отвечаешь в чате. Скажи об этом в своём стиле. Не выдумывай занятия вне чата.'
     if not mode or (mode == 'ironic' and job['_sarcasm'] == 'normal'):
-        return ''
+        return '\n'+cue if cue else ''
     return ('\nТы Бубус. Ответь по-русски на «ты». Суржиковое написание добавит программа. '
             + STYLES[mode] + ' ' + LEVELS[job['_sarcasm']]
-            + ' Не придумывай факты и воспоминания.')
+            + ' Не придумывай факты и воспоминания.' + ('\n'+cue if cue else ''))
 
 
 def manual_prompt(original, job):

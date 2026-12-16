@@ -20,6 +20,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import ai_performance
+import mood
 import quality_stats
 from model_router import SECONDARY_MODEL, SECONDARY_URL
 from persona import STYLES
@@ -143,7 +144,7 @@ def safe_run(state,action,question,settings,config):
             shutil.copytree(ROOT/'tests',work/'tests',ignore=shutil.ignore_patterns('__pycache__','*.sqlite*'))
             shutil.copytree(ROOT/'web_panel',work/'web_panel')
         data=dict(question=question, settings={k:settings[k] for k in
-                  ('reply_tone','sarcasm','answer_length','dialogue_models')},
+                  ('reply_tone','sarcasm','answer_length','dialogue_models','virtual_mood')},
                   config={k:config[k] for k in ('model','ollama_url')} if action=='preview' else {})
         command = (['quality_benchmark.py','--out','result.json'] if action=='check' else ['panel_preview.py'])
         run=subprocess.run([sys.executable,'-B',*command],cwd=work,input=json.dumps(data),
@@ -207,6 +208,7 @@ class AI:
                     row=db.execute('SELECT value FROM settings WHERE key=?',(key,)).fetchone()
                     return json.loads(row[0]) if row else None
                 chat=setting('chat_id')
+                read('mood',lambda:mood.resolve(db,chat,setting('virtual_mood'),now))
                 def runtime():
                     r=setting('ai:runtime')
                     if not r or not 0<=now-r['at']<=40:
@@ -238,7 +240,12 @@ class AI:
                 raise BlockingIOError()
             self.last[action]=now
             config=self.config() if action=='preview' else {}
-            result=safe_run(self.state,action,question,self.db.read()['settings'],config)
+            settings=self.db.read()['settings'].copy()
+            if action=='preview' and settings['virtual_mood']=='auto':
+                with contextlib.closing(read_db(self.db.path)) as db:
+                    row=db.execute("SELECT value FROM settings WHERE key='chat_id'").fetchone()
+                    settings['virtual_mood']=mood.resolve(db,json.loads(row[0]) if row else None,'auto')
+            result=safe_run(self.state,action,question,settings,config)
             self.cached=None
             return result
         finally:

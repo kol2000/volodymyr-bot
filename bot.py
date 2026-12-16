@@ -8,6 +8,7 @@ import queue
 import random
 import re
 import sqlite3
+import mood
 import threading
 import time
 import humor_context
@@ -1266,6 +1267,11 @@ class Bot:
             persona.select(job, self.store.get('reply_tone', 'ironic'),
                            self.store.get('sarcasm', 'normal'), tone, quiet)
             job['_dialogue_models'] = self.store.get('dialogue_models','auto')
+            job.pop('_mood',None)
+            setting=self.store.get('virtual_mood','off')
+            if setting!='off' and (complexity(job)=='short' or not self.is_thoughtful(job)):
+                with self.store.db() as db:
+                    mood.apply(job,mood.resolve(db,job['chat_id'],setting))
             if job['_serious'] and job.get('automatic'):
                 return '__SILENCE__'
         if job.get('greeting') and not (job.get('_revision') or job.get('automatic') or job.get('utility')):
