@@ -43,6 +43,7 @@ from fact_check import FactChecker, FactError
 from explicit_search import explicit_search_request
 from inference import record_generation, runner_options
 from quality_report import init_quality, record_quality, quality_report
+import quality_stats
 from goal_videos import GoalVideos
 from football_posts import FootballPosts
 from football_predictions import Predictions, request as prediction_request, followup as prediction_followup
@@ -1068,7 +1069,17 @@ class Bot:
         visible = turn_context.visible_text(message, text)
         mentioned = bool(self.username and re.search(r'@' + re.escape(self.username) + r'\b', visible, re.I))
         if command == '/quality':
-            self.notify(chat_id,quality_report(self.store,self.store.get('chat_id',chat_id)) if owner else 'Сводка качества доступна владельцу.',message['message_id'])
+            if not owner:
+                self.notify(chat_id,'Сводка качества доступна владельцу.',message['message_id'])
+                return
+            target = self.store.get('chat_id',chat_id)
+            report = (quality_stats.feedback_report(self.store,target,True) if text.split()[1:] == ['ratings']
+                      else quality_report(self.store,target))
+            while len(report)>3800:
+                part = report[:3800].rsplit('\n',1)[0] or report[:3800]
+                self.notify(chat_id,part,message['message_id'])
+                report = report[len(part):].lstrip('\n')
+            self.notify(chat_id,report,message['message_id'])
             return
         if command == '/bubus':
             parts = text.split(maxsplit=1)
@@ -1864,10 +1875,12 @@ class Bot:
         long_job = self.is_thoughtful(job) or (job.get('utility') or {}).get('kind') in ('factcheck', 'visual')
         typing = (not job['automatic'] and self.allowed(job['chat_id']) and hasattr(self.telegram, 'typing')
                   and time.time() - job['queued_at'] <= (360 if long_job else 180))
+        token = quality_stats.ACTIVE.set(job)
         try:
             with self.telegram.typing(job['chat_id']) if typing else contextlib.nullcontext():
                 return self._process_job(job)
         finally:
+            quality_stats.ACTIVE.reset(token)
             metrics = dict(job['_metrics'], total_seconds=round(time.monotonic() - started, 3))
             if resources:
                 metrics.update(ai_performance.vm_usage(resources, ai_performance.vm_snapshot()))
@@ -1962,6 +1975,7 @@ class Bot:
                 LOG.warning('Футбольный ответ недоступен: причина=%s', error)
                 answer = football_error_reply()
             except FactError as error:
+                job['_quality_local'] = True
                 if job['automatic']:return
                 LOG.warning('Проверка фактов недоступна: причина=%s', error)
                 answer = {
@@ -2051,6 +2065,8 @@ class Bot:
                 sent = dict(sent, text='[Бубус ответил стикером]')
             job['_metrics']['send_seconds'] = round(time.monotonic() - send_started, 3)
             mode = 'sticker' if sticker else utility['kind'] if utility else 'question' if thoughtful else 'parody'
+            if not sticker and mode != 'bank':
+                job.update(_quality_id=sent['message_id'], _quality_mode=mode)
             recorded_request = job['text']
             if job.get('response_control') or job.get('detailed') or contextual_request(recorded_request):
                 earlier = job.get('request_updates', []) or [row['text'] for row in self.store.dialogue(chat_id, job.get('dialogue_id')) if row['human']]

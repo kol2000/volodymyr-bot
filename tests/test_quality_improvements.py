@@ -74,6 +74,8 @@ class QualityTests(unittest.TestCase):
         self.assertNotIn('raw private text',saved)
 
     def test_quality_command_is_owner_only(self):
+        self.bot.handle(self.update('/quality ratings',user=42,number=7))
+        self.assertIn('Разбивка за 30 дней',self.telegram.sent[-1][1])
         self.bot.handle(self.update('/quality'))
         self.assertIn('доступна владельцу',self.telegram.sent[-1][1])
         self.bot.handle(self.update('/quality',user=42,number=3))

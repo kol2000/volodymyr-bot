@@ -220,6 +220,8 @@ def record(task, route, payload, result, elapsed,
 
 def measured_call(task, route, call, url, payload,
                   *, decision=None, **kwargs):
+    from quality_stats import observe
+    observe(payload)
 
     if not enabled():
         return call(url, payload, **kwargs)

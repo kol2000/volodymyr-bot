@@ -3,6 +3,7 @@ import json
 import math
 import re
 import time
+import quality_stats
 from collections import Counter
 
 LABELS = dict(misunderstood='не понял смысл', off_topic='потерял тему', incorrect='неверный ответ',
@@ -18,6 +19,7 @@ REJECTION_LABELS = dict(lost_uncertainty='усилил уверенность', 
 
 def init_quality(store):
     with store.db() as db:
+        quality_stats.init(db)
         db.execute('CREATE TABLE IF NOT EXISTS quality_runs (id INTEGER PRIMARY KEY,chat_id INTEGER,created REAL,mode TEXT,outcome TEXT,metrics TEXT,rejections TEXT)')
         db.execute('CREATE INDEX IF NOT EXISTS quality_runs_chat ON quality_runs(chat_id,created)')
 
@@ -33,6 +35,7 @@ def record_quality(store, job, metrics):
     if job.get('utility'):
         mode = 'utility'
     with store.db() as db:
+        quality_stats.remember(db,job,time.time())
         db.execute('INSERT INTO quality_runs(chat_id,created,mode,outcome,metrics,rejections) VALUES (?,?,?,?,?,?)',
                    (job['chat_id'],time.time(),mode,job.get('_outcome','not_sent'),json.dumps(clean),json.dumps(reasons)))
         db.execute('DELETE FROM quality_runs WHERE created<?',(time.time()-7*86400,))
@@ -82,4 +85,5 @@ def quality_report(store, chat):
                      f'повторных вызовов: {sum(max(0,m.get("model_calls",0)-1) for m in samples)} '
                      f'({sum(m.get("retry_seconds",0) for m in samples):.1f} с суммарно); отправка ср. {avg("send_seconds"):.1f} с')
     lines.append('Замечания — оценки участников; отклонения — проверки программы, не доказанные ошибки смысла.')
+    lines.append(quality_stats.feedback_report(store,chat))
     return '\n'.join(lines)
