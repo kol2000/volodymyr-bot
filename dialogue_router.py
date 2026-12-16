@@ -92,6 +92,9 @@ class DialogueRouter:
                     return result
             except (APIError, OSError) as exc:
                 code = getattr(exc, 'code', 0)
+                if code in (408, 504) or isinstance(exc, TimeoutError):
+                    metrics = job.setdefault('_metrics', {})
+                    metrics['model_timeouts'] = metrics.get('model_timeouts', 0) + 1
                 if code and code not in (404, 408, 429, 500, 502, 503, 504):
                     metrics = job.setdefault('_metrics', {})
                     metrics['model_errors'] = metrics.get('model_errors', 0) + 1

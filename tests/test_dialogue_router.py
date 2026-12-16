@@ -24,7 +24,7 @@ class Routing(unittest.TestCase):
         self.bot = self.t.bot
         self.t.bind()
         self.job = self.t.manual_job(text='Бубус, как дела?')
-        self.payload = dict(model='qwen3:test', options=runner_options(num_predict=256),
+        self.payload = dict(model='qwen3:test', options=runner_options(num_predict=256), stream=True,
                             messages=[dict(role='system', content='SECRET_DIALOGUE')])
 
     def invoke(self, job=None):
@@ -90,7 +90,7 @@ class Routing(unittest.TestCase):
             self.assertEqual(call.call_args.args[1]['model'], self.payload['model'])
 
     def test_logic_without_question_mark_uses_thoughtful_handler(self):
-        job = self.t.manual_job(text='Бубус, вычисли 120 / 5')
+        job = self.t.manual_job(text='Бубус, вычисли 120 / 5 и объясни решение')
         with patch.object(self.bot, 'generate_thoughtful', return_value='Ответ 24') as handler:
             self.bot.process_snapshot(job)
             handler.assert_called_once()

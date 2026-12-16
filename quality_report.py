@@ -48,6 +48,17 @@ def quality_report(store, chat):
     lines = ['Качество Бубуса · последние 7 дней (до 2000 обработок)',f'Обработок: {len(rows)}; отправлено: {sum(r[1]=="sent" for r in rows)}']
     lines.append(f'Отправка не подтверждена: {sum(r[1]=="send_uncertain" for r in rows)}; без отправки: {sum(r[1]=="not_sent" for r in rows)}')
     measurements=[json.loads(row[2]) for row in rows]
+    timed = sorted(m['ttft_seconds'] for m in measurements if 'ttft_seconds' in m)
+    if timed:
+        lines.append(f'До первого фрагмента ответа ({len(timed)}): p50 {timed[(len(timed)-1)//2]:.2f} с, '
+                     f'p95 {timed[math.ceil(.95*len(timed))-1]:.2f} с')
+    resources = [m for m in measurements if 'vm_cpu_percent' in m and 'vm_ram_mib' in m]
+    if resources:
+        lines.append(f'ВМ Бубуса за время обработки: CPU ср. {sum(m["vm_cpu_percent"] for m in resources)/len(resources):.1f}%, '
+                     f'RAM до {max(m["vm_ram_mib"] for m in resources)} МиБ')
+        lines.append(f'Вычислений без модели: {sum(m.get("arithmetic",0) for m in measurements)}, '
+                     f'кратких инструкций: {sum(m.get("brief_question",0) for m in measurements)}, '
+                     f'тайм-аутов диалога: {sum(m.get("model_timeouts",0) for m in measurements)}')
     greetings = sum(m.get('local_greeting', 0) for m in measurements)
     if greetings:
         lines.append(f'Приветствий без вызова модели: {greetings}')

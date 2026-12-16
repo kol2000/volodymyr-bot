@@ -1,5 +1,6 @@
 """Local configuration and Telegram HTTP client. No third-party dependencies."""
 import json
+import http.client
 import contextlib
 import re
 import secrets
@@ -37,12 +38,51 @@ def unchanged_message(body):
             str(body.get('description','')).lower().startswith('bad request: message is not modified'))
 
 
+def read_chat_stream(response, started, timeout):
+    """Keep partial text private. Only a terminal Ollama record confirms success."""
+    parts = []
+    first = None
+    size = 0
+    sock = getattr(getattr(getattr(response, 'fp', None), 'raw', None), '_sock', None)
+    while True:
+        remaining = timeout - (time.monotonic() - started)
+        if remaining <= 0:
+            raise TimeoutError()
+        if sock is not None:
+            sock.settimeout(remaining)
+        line = response.readline(262145)
+        now = time.monotonic()
+        if now - started > timeout:
+            raise TimeoutError()
+        size += len(line)
+        if not line or len(line) > 262144 or size > 4194304:
+            raise APIError('Поток модели оборван или превышен лимит')
+        row = json.loads(line)
+        if not isinstance(row, dict) or row.get('error'):
+            raise APIError('Ошибка в потоке модели')
+        message = row.get('message', {})
+        chunk = message.get('content', '') if isinstance(message, dict) else None
+        if not isinstance(chunk, str):
+            raise APIError('Некорректный фрагмент модели')
+        if chunk:
+            if first is None:
+                first = now - started
+            parts.append(chunk)
+        if row.get('done') is True:
+            row['message'] = {'role': 'assistant', 'content': ''.join(parts)}
+            row['_ttft'] = first
+            return row
+
+
 def http_json(url, payload, timeout=60):
     body = json.dumps(payload, ensure_ascii=False).encode() if payload is not None else None
     request = urllib.request.Request(url, data=body,
                                      headers={'Content-Type': 'application/json'})
     try:
+        started = time.monotonic()
         with urllib.request.urlopen(request, timeout=timeout) as response:
+            if isinstance(payload, dict) and payload.get('stream') is True and url.endswith('/api/chat'):
+                return read_chat_stream(response, started, timeout)
             return json.load(response)
     except urllib.error.HTTPError as error:
         # Never print an exception URL: Telegram URLs contain the bot token.
@@ -54,7 +94,9 @@ def http_json(url, payload, timeout=60):
             wait = 0
             body = {}
         raise APIError(f'HTTP {code}', code, wait, unchanged_message(body)) from None
-    except (urllib.error.URLError, TimeoutError, OSError):
+    except (urllib.error.URLError, TimeoutError, OSError, http.client.IncompleteRead) as exc:
+        if url.endswith('/api/chat') and isinstance(getattr(exc, 'reason', exc), TimeoutError):
+            raise APIError('Тайм-аут', 408) from None
         raise APIError('Сетевая ошибка или тайм-аут') from None
     except ValueError:
         raise APIError('Некорректный JSON от сервера') from None

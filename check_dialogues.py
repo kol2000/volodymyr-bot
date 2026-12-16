@@ -149,14 +149,15 @@ def timing_text(result):
     if not result.get('answer_checked'):
         return 'только маршрут'
     if result.get('local_reply'):
-        label = {'concise_extract': 'локальное сокращение', 'bot_call': 'локальный отклик'}.get(result['local_reply'], 'локальное уточнение')
+        label = {'concise_extract': 'локальное сокращение', 'bot_call': 'локальный отклик',
+                 'arithmetic': 'локальное вычисление', 'greeting': 'приветствие'}.get(result['local_reply'], 'локальное уточнение')
         return f'{label} · {result["seconds"]:.2f} сек. · без Ollama'
     calls = result.get('calls', [])
     metrics = result.get('metrics', {})
     parts = [f'{result["seconds"]:.2f} сек.', f'запросов к модели: {len(calls)}']
     if result.get('correction_attempts'):
         parts.append(f'исправлений ответа: {len(result["correction_attempts"])}')
-    for key, label in [('load_seconds', 'загрузка'), ('prompt_seconds', 'чтение запроса'),
+    for key, label in [('ttft_seconds', 'до первого фрагмента'), ('load_seconds', 'загрузка'), ('prompt_seconds', 'чтение запроса'),
                        ('generation_seconds', 'ответ'), ('other_seconds', 'прочее/ожидание')]:
         if key in metrics:
             parts.append(f'{label}: {metrics[key]:.2f} сек.')

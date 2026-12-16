@@ -190,10 +190,13 @@ class ChatServices:
         now = time.time()
         stored = self.cache.get(key)
         if stored and 0 <= now - stored[0] < ttl:
+            # Refresh eviction order without extending the freshness deadline.
+            self.cache[key] = self.cache.pop(key)
             return stored[1]
         value = fetch()
+        self.cache.pop(key, None)
         if len(self.cache) >= 100:
-            self.cache.clear()
+            self.cache.pop(next(iter(self.cache)))
         self.cache[key] = (time.time(), value)
         return value
 

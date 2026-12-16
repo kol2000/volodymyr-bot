@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import contextlib
+import ai_performance
 import json
 import logging
 import queue
@@ -657,6 +658,7 @@ class Bot:
         self.utility_jobs = queue.Queue(maxsize=4)
         self.analytics_jobs = queue.Queue(maxsize=4)
         self.dialogue_router = DialogueRouter() if route_enabled('dialogue') else None
+        self.performance = bool(self.dialogue_router and ai_performance.enabled())
 
         import os
         self.parallel_queues = os.environ.get(
@@ -1219,6 +1221,12 @@ class Bot:
             job['_local_reply']='clarification'
             return clarification
         if self.dialogue_router and not (job.get('automatic') or job.get('utility') or job.get('random_quote')):
+            if self.performance and complexity(job) == 'logic':
+                local = ai_performance.arithmetic(job['text'])
+                if local:
+                    job['_local_reply'] = 'arithmetic'
+                    job.setdefault('_metrics', {})['arithmetic'] = 1
+                    return local
             job['_calm'] = (self.store.get('reply_tone', 'ironic') == 'calm' or
                             self.store.get(f'calm_until:{job["chat_id"]}:{job.get("user_id")}', 0) > time.time())
         if self.is_thoughtful(job):
@@ -1454,6 +1462,8 @@ class Bot:
     def call_model(self, job, payload, timeout):
         if self.dialogue_router and not (job.get('automatic') or job.get('utility') or job.get('random_quote')):
             task = 'thoughtful' if self.is_thoughtful(job) else 'dialogue'
+            if self.performance:
+                payload = dict(payload, stream=True)
             return self.dialogue_router.run(self, job, task, payload, timeout, http_json)
         started = time.monotonic()
         result = None
@@ -1632,6 +1642,15 @@ class Bot:
             if attempt and correction_candidate:
                 retry_data['correction_candidate'] = correction_candidate
                 job.setdefault('_correction_attempts', []).append(attempt + 1)
+            if (self.performance and not attempt and question_style == 'standard'
+                    and complexity(job) != 'context' and not contextual_request(job['text'])
+                    and ai_performance.standalone(data)):
+                prompt = ai_performance.BRIEF
+                retry_data = {k: data[k] for k in ('current_request', 'reply_tone', 'context_scope')}
+                if (data.get('current_participant') or {}).get('banter') is False or job.get('_calm'):
+                    retry_data['reply_tone'] = 'calm'
+                    prompt += '\nОтветь спокойно без подколов.'
+                job.setdefault('_metrics', {})['brief_question'] = 1
             try:
                 result = self.call_model(job, {
                     'model': self.config['model'], 'stream': False, 'keep_alive': '24h',
@@ -1758,6 +1777,7 @@ class Bot:
 
     def process_snapshot(self, job):
         started = time.monotonic()
+        resources = ai_performance.vm_snapshot() if self.performance else None
         if (self.dialogue_router and not (job.get('automatic') or job.get('utility') or job.get('random_quote'))
                 and complexity(job) == 'logic'):
             job['thoughtful'] = True
@@ -1770,6 +1790,8 @@ class Bot:
                 return self._process_job(job)
         finally:
             metrics = dict(job['_metrics'], total_seconds=round(time.monotonic() - started, 3))
+            if resources:
+                metrics.update(ai_performance.vm_usage(resources, ai_performance.vm_snapshot()))
             try:
                 self.store.set(f'metrics:{job["chat_id"]}', metrics)
                 record_quality(self.store,job,metrics)

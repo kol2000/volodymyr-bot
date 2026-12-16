@@ -21,6 +21,8 @@ def generation_stats(result, elapsed, context=MODEL_CONTEXT):
     stats = dict(seconds=round(elapsed, 3), context=context)
     if not isinstance(result, dict):
         return stats
+    if numeric(result.get('_ttft')):
+        stats['ttft_seconds'] = round(result['_ttft'], 3)
     for source, target in [('load_duration', 'load_seconds'), ('prompt_eval_duration', 'prompt_seconds'),
                            ('eval_duration', 'generation_seconds'), ('total_duration', 'ollama_seconds')]:
         value = result.get(source)
@@ -48,6 +50,8 @@ def record_generation(job, result, elapsed, context=MODEL_CONTEXT):
     metrics['model_calls'] = metrics.get('model_calls', 0) + 1
     metrics['model_seconds'] = round(metrics.get('model_seconds', 0) + elapsed, 3)
     metrics['runner_context'] = context
+    if 'ttft_seconds' in stats:
+        metrics.setdefault('ttft_seconds', stats['ttft_seconds'])
     for key in ('load_seconds', 'prompt_seconds', 'generation_seconds', 'other_seconds',
                 'prompt_tokens', 'cached_prompt_tokens', 'output_tokens'):
         if key in stats:
