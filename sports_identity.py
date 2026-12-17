@@ -63,6 +63,10 @@ def same_match(a, b):
     bh = live_identity(b.home)
     ba = live_identity(b.away)
 
+    if ca=='uecl':
+        names={'линкольн гибралтар':'линкольн','хайдук сплит':'хайдук'}
+        ah,aa,bh,ba=(names.get(n,n) for n in (ah,aa,bh,ba))
+
     return bool(
         ah and aa and bh and ba
         and ah == bh

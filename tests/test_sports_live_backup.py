@@ -97,6 +97,58 @@ class Backup(unittest.TestCase):
             rows,_ = self.board.day(self.day.date())
         self.assertEqual(rows[0].home_score,1)
 
+    def test_inconsistent_final_needs_matching_independent_history(self):
+        from sports_source import parse_match
+        from espn_finals import confirms_correction
+        raw=dict(id=242,matchStatus='CLOSED',periodId='FULL_TIME',tournamentName='Лига Конференций',
+                 scheduledAt='2026-12-17T20:00Z',linkToHub='/football/match/cska-vs-thun/',
+                 scores=dict(home=1,away=1))
+        events=[dict(id=str(n),type='SCORE_CHANGE',team=team,homeScore=1,awayScore=1,
+                     goalScorer={'name':'Игрок'},matchTime=n,typeScore='NONE')
+                for n,team in ((86,'home'),(76,'away'))]
+        state={'football-online-match':raw,'football-online-events':{'events':events},
+               'football-online-teams':dict(home=dict(name='ЦСКА София'),away=dict(name='Тун'))}
+        sides=[dict(homeAway=k,team=dict(displayName=name,id=i),score='1')
+               for k,name,i in [('home','CSKA Sofia','1'),('away','FC Thun','2')]]
+        details=[dict(team=dict(id=i),clock=dict(displayValue=str(n)+"'"),scoringPlay=True,
+                      scoreValue=1,athletesInvolved=[dict(displayName='Player')])
+                 for n,i in ((76,'2'),(86,'1'))]
+        event=dict(id='123',date=raw['scheduledAt'],competitions=[dict(competitors=sides,details=details)],
+                   status=dict(period=2,type=dict(name='STATUS_FULL_TIME',state='post',completed=True)))
+        def verify(m):
+            return confirms_correction(m,lambda *_:dict(leagues=[dict(slug='uefa.europa.conf')],events=[event]))
+        with patch('sports_source.extract_match_state',return_value=state):
+            with self.assertRaises(FootballError):parse_match('html')
+            m=parse_match('html',confirm_timeline=verify)
+            self.assertEqual([g.score for g in m.goals],[(0,1),(1,1)])
+            for other in (replace(m,away='Орхус'),replace(m,kickoff=m.kickoff+60)):
+                self.assertFalse(verify(other))
+            details.reverse()
+            with self.assertRaises(FootballError):parse_match('html',confirm_timeline=verify)
+
+    def test_conference_name_variants_do_not_cross_tournaments(self):
+        for short,long in [('Хайдук','Хайдук Сплит'),('Линкольн','Линкольн Гибралтар')]:
+            m=replace(self.s,competition='Лига Конференций',away=short)
+            self.assertTrue(same_match(m,replace(m,away=long)))
+            self.assertFalse(same_match(replace(self.s,away=short),replace(self.s,away=long)))
+
+    def test_missing_score_in_final_chain_needs_confirmation(self):
+        m=replace(self.s,competition='Лига Конференций',home='Панатинаикос',away='Брайтон',
+                  status='finished',away_score=1,goals=(replace(self.s.goals[0],score=(0,1)),
+                      replace(self.s.goals[0],score=(1,1),id='second')))
+        self.board.calendar=lambda:[m]
+        self.primary.day.return_value=([],self.now)
+        self.store.set(PREFIX+'seen:1',{m.id:dict(status='live',score=[1,0],announced_score=[1,0])})
+        with patch('sports_scoreboard.parse_match',return_value=m),patch(
+                'espn_finals.confirms_correction',return_value=False) as confirm:
+            with self.assertRaises(FootballError):self.board.day(self.day.date())
+            confirm.assert_not_called()
+            self.now+=20
+            with self.assertRaises(FootballError):self.board.day(self.day.date())
+            confirm.return_value=True
+            rows,_=self.board.day(self.day.date())
+            self.assertTrue(rows[0].verified_correction)
+
     def test_correction_requires_two_observations_and_espn(self):
         self.primary.day.return_value=([],self.now)
         self.store.set(PREFIX+'seen:1',{'sports:2':dict(status='live',score=[2,0],announced_score=[2,0])})

@@ -74,6 +74,17 @@ class PostTests(unittest.TestCase):
         with self.store.db() as db:
             return db.execute('SELECT * FROM goal_video_jobs ORDER BY message_id').fetchone()
 
+    def test_corrected_final_replaces_wrong_first_scorer_without_replaying(self):
+        self.tick((1,0),(goal(),))
+        final=(goal((0,1),'2'),goal((1,1),'3'))
+        self.tick((1,1),final,status='finished',verified_correction=True)
+        self.assertEqual(len(self.rows()),1)
+        self.assertEqual(len(self.telegram.sent),2)
+        self.assertIn('Матч завершён',str(self.telegram.sent[-1][1]))
+        self.assertIn('не подтвердился',str(self.edits[-1][-1]))
+        self.tick((1,1),final,status='finished',verified_correction=True)
+        self.assertEqual(len(self.telegram.sent),2)
+
     def attach(self):
         self.clips=[Clip('matchpremier',1,self.now[0],'Ростов — Акрон 1:0. Иван Игрок 30′',MEDIA)]
         def upload(chat,number,data,text):

@@ -41,6 +41,8 @@ def render(payload, limit=4096):
     corrected = (replace(match,home_score=None,away_score=None,label='Ожидаем исправления счёта источником') if pending
                  else replace(match, home_score=current[0], away_score=current[1]))
     title='⚽ Гол отменён · счёт уточняется' if pending else '⚽ Гол отменён · счёт исправлен'
+    if payload.get('final_correction'):
+        title='⚽ Исправление счёта'
     text = str(event_text(corrected, ('score', title), payload['checked']))
     header, footer = text.split('\n<i>', 1)
     footer = '\n<i>' + footer
@@ -49,7 +51,7 @@ def render(payload, limit=4096):
         for goal in goals:
             label = {'own-goal': 'Автогол', 'penalty-goal': 'Гол с пенальти'}.get(goal.kind, 'Гол')
             line = f'{escape(goal.minute)} · {label} · {goal.score[0]}:{goal.score[1]}'
-            removed = (pending and goal==goals[-1]) or any(a > c for a,c in zip(goal.score,current))
+            removed = payload.get('final_correction') or (pending and goal==goals[-1]) or any(a > c for a,c in zip(goal.score,current))
             lines.append(('<s>'+line+'</s>' if removed else '<b>'+line+'</b>') + '\n' + escape(goal.player))
     else:
         minute = match.label.split(' · ')[0] if re.match(r'^\d', match.label) else 'Гол'
@@ -57,6 +59,8 @@ def render(payload, limit=4096):
     decision = payload.get('cancellation')
     badge = '<b>📺 VAR · гол отменён</b>\n' if decision and decision.get('var') else ''
     reason = decision['description'] if decision else 'Счёт уменьшился. Пояснение причины ждём от трансляции.'
+    if payload.get('final_correction'):
+        reason='Ранее опубликованный счёт не подтвердился. Итог сверен по Sports.ru и ESPN.'
     # Shorten only the explanation, preserving valid strike markup and the link.
     units = lambda s: len(visible_text(HTMLMessage(s)).encode('utf-16-le'))//2
     omitted=0
@@ -155,6 +159,12 @@ class FootballPosts:
                          sum(current)>sum(before) and match.status in ACTIVE|{FINISHED})
         decreased = bool(before and None not in before and any(a < b for a,b in zip(current,before)))
         events = changes(previous, match, now)
+        corrected = (match.verified_correction and match.status==FINISHED and previous
+                     and previous.get('status') in ACTIVE)
+        if corrected:
+            increased=False
+            events=[('finish','🏁 Матч завершён · счёт уточнён')]
+            chain={tuple(g.score) for g in match.goals}
         latest = self.store.get(PREFIX+f'seen:{chat}', {})
         state = dict(remembered_state(previous, match, checked), announced_score=current, pending_goals=[])
         if any('⏸ Перерыв' in title for _,title in events):
@@ -166,6 +176,8 @@ class FootballPosts:
         for row in rows:
             p = json.loads(row[5])
             after = [p['match']['home_score'], p['match']['away_score']]
+            if corrected and tuple(after) not in chain and not p.get('cancelled'):
+                p.update(cancelled=True,corrected_score=current,score_pending=False,final_correction=True)
             if any(a > c for a,c in zip(after,current)) and not p.get('cancelled'):
                 p['cancelled'] = True
                 p['corrected_score'] = current
@@ -231,7 +243,7 @@ class FootballPosts:
         elif events:
             # A rollback updates the goal's own post. Period transitions still
             # receive their one existing lifecycle notification.
-            if decreased and rows:
+            if decreased and rows and not corrected:
                 events = changes(dict(previous,score=current),match,now)
             if events:
                 send(chat,event_text(match,events[0],checked))

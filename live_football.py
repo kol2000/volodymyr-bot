@@ -149,6 +149,7 @@ class Match:
     source: str = 'Спорт-Экспресс'
     checked: float = 0
     cancellations: tuple = ()
+    verified_correction: bool = False
 
     def state(self):
         return {'status': self.status, 'score': [self.home_score, self.away_score],

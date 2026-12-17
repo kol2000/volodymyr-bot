@@ -14,6 +14,21 @@ LEAGUES = {'epl': ('eng.1', 'EPL'), 'laliga': ('esp.1', 'LaLiga'),
            'seriea': ('ita.1', 'SerieA'), 'bundesliga': ('ger.1', 'Bundesliga'),
            'ligue1': ('fra.1', 'Ligue1')}
 _CACHE = {}
+# Explicit cross-provider names, separate from the immutable forecast identities.
+UECL = {
+    'Аталанта':'Atalanta', 'Мьелльбю':'Mjällby AIF', 'Интер Эскальдес':"Inter D'Escaldes",
+    'Орхус':'AGF', 'Гент':'KAA Gent', 'Бранн':'SK Brann', 'Панатинаикос':'Panathinaikos',
+    'Брайтон':'Brighton & Hove Albion', 'ЦСКА София':'CSKA Sofia', 'Тун':'FC Thun',
+    'Аякс':'Ajax Amsterdam', 'Хетафе':'Getafe', 'Борац Баня-Лука':'Borac Banja Luka',
+    'Рига':'Riga FC', 'Брага':'Braga', 'Эгнатия':'Egnatia', 'Копенгаген':'F.C. København',
+    'Университатя Крайова':'Universitatea Craiova', 'Црвена Звезда':'Red Star Belgrade',
+    'Трабзонспор':'Trabzonspor', 'Жальгирис Каунас':'Kauno Zalgiris', 'Фрайбург':'SC Freiburg',
+    'Пафос':'Pafos', 'Хартс':'Heart of Midlothian', 'Яблонец':'Jablonec', 'Иберия 1999':'Iberia 1999',
+    'Твенте':'FC Twente', 'Кайрат':'Kairat Almaty', 'Лугано':'FC Lugano', 'Сент-Труйден':'Sint-Truidense',
+    'Нордшелланд':'FC Nordsjælland', 'КуПС':'KuPS Kuopio', 'Монако':'AS Monaco',
+    'Линкольн Ред Импс':'Lincoln Red Imps', 'Мидтьюлланд':'FC Midtjylland', 'Хайдук':'Hajduk Split',
+    'Линкольн':'Lincoln Red Imps', 'Линкольн Гибралтар':'Lincoln Red Imps', 'Хайдук Сплит':'Hajduk Split',
+}
 EXTRA = {
     'Кёльн': ['FC Cologne'], 'Эльферсберг': ['SV Elversberg'],
     'Алавес': ['Alaves'], 'Расинг Сантандер': ['Racing Santander'],
@@ -69,11 +84,14 @@ def final(record, fetch=scoreboard):
 def confirms_correction(match, fetch=scoreboard):
     """Only for a disputed score. Live observations never settle forecasts."""
     record=dict(home=match.home,away=match.away,kickoff=match.kickoff,
-                competition=match.competition,match_id=match.id,kind='european_league')
+                competition=match.competition,match_id=match.id,kind='sports_correction')
     try:
         other=_verified_score(record,fetch,live=match.status in ('live','break'))
     except (FootballError,OSError,ValueError):
         return False
+    if match.status=='finished' and competition_key(match.competition)=='uecl':
+        if [g.score for g in match.goals]!=[g.score for g in other.goals]:
+            return False
     return (match.status in ('live','break','finished') and match.kickoff==other.kickoff
             and (match.home_score,match.away_score)==(other.home_score,other.away_score))
 
@@ -116,10 +134,16 @@ def regulation_goals(event, fixture, sides, scores):
 def _verified_score(record, fetch, *, live):
     friendly=(not live and record['kind']=='national' and record['competition']=='Товарищеские матчи (сборные)')
     league = LEAGUES.get(competition_key(record['competition']))
-    if friendly:
+    conference=record['kind']=='sports_correction' and competition_key(record['competition'])=='uecl'
+    if conference:
+        slug='uefa.europa.conf'
+        if not all(record[k] in UECL for k in ('home','away')):
+            raise FootballError('espn_unknown_club')
+        home,away=[{normalized(UECL[record[k]])} for k in ('home','away')]
+    elif friendly:
         slug='fifa.friendly'
         home,away=[country_names(record[k]) for k in ('home','away')]
-    elif not league or record['kind'] != 'european_league':
+    elif not league or record['kind'] not in ('european_league','sports_correction'):
         raise FootballError('espn_unsupported')
     else:
         slug, mapping = league
@@ -159,7 +183,7 @@ def _verified_score(record, fetch, *, live):
             raise FootballError('espn_score')
         if friendly and kick.timestamp()!=record['kickoff']:
             raise FootballError('espn_wrong_kickoff')
-        goals=regulation_goals(event,event['competitions'][0],sides,scores) if friendly else ()
+        goals=regulation_goals(event,event['competitions'][0],sides,scores) if friendly or (conference and not live) else ()
     except (ValueError, KeyError, TypeError, IndexError, AttributeError) as exc:
         raise FootballError('espn_unverified') from exc
     return Match(record['match_id'], record['competition'], record['home'], record['away'],

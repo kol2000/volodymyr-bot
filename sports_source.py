@@ -38,7 +38,7 @@ def valid_score(home, away):
     )
 
 
-def parse_match(html, expected=None, now=None):
+def parse_match(html, expected=None, now=None, *, confirm_timeline=None):
     state = extract_match_state(html)
 
     raw = state["football-online-match"]
@@ -95,6 +95,7 @@ def parse_match(html, expected=None, now=None):
 
     previous = (0, 0)
     complete = True
+    repair = False
 
     for event in reversed(events):
 
@@ -122,6 +123,15 @@ def parse_match(html, expected=None, now=None):
             after[0] - previous[0],
             after[1] - previous[1]
         )
+
+        # Some final pages repeat the final score on an earlier goal. Only
+        # allow a reconstruction if an independent feed confirms every step.
+        if (confirm_timeline and status=='finished' and raw.get('periodId')=='FULL_TIME'
+                and event.get('team') in ('home','away') and after==(hs,aws)
+                and delta not in ((1,0),(0,1))):
+            repair=True
+            delta=(1,0) if event['team']=='home' else (0,1)
+            after=tuple(a+b for a,b in zip(previous,delta))
 
         if delta not in ((1, 0), (0, 1)):
             complete = False
@@ -214,6 +224,8 @@ def parse_match(html, expected=None, now=None):
         checked=time.time() if now is None else now
     )
 
+    if repair and not confirm_timeline(match):
+        raise FootballError("sports_inconsistent_score_timeline")
     if expected is not None:
         if (
             match.home != expected.home

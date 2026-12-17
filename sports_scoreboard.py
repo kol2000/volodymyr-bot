@@ -222,9 +222,12 @@ class SportsScoreboard:
             try:
                 html = self.fetch(candidate.url)
 
-                incoming = parse_match(
-                    html, now=self.clock()
-                )
+                from espn_finals import confirms_correction
+                from sports_identity import competition_key
+                def verify_timeline(match):
+                    return (competition_key(match.competition)=='uecl'
+                            and same_match(candidate,match) and confirms_correction(match))
+                incoming = parse_match(html, now=self.clock(), confirm_timeline=verify_timeline)
 
                 if not same_match(candidate, incoming):
                     raise FootballError(
@@ -270,15 +273,20 @@ class SportsScoreboard:
                         self.clock()
                     )
 
-                if reason=='observed_score_regression' and previous.get('status') in ('live','break'):
-                    from espn_finals import confirms_correction
-                    score=(registered.home_score,registered.away_score)
+                conflict = (reason=='unverified_score_transition' and registered.status=='finished'
+                            and competition_key(registered.competition)=='uecl')
+                if (reason=='observed_score_regression' or conflict) and previous and previous.get('status') in ('live','break'):
+                    score=(registered.home_score,registered.away_score,registered.status,
+                           tuple(g.score for g in registered.goals))
                     prior=self.corrections.get(registered.id)
                     if not prior or prior[0]!=score or now-prior[1]>300:
                         self.corrections[registered.id]=(score,now)
                     elif now-prior[1]>=15 and confirms_correction(registered):
                         mapped,reason=select_fallback(registered,registered,None,self.clock())
                         if mapped:
+                            if registered.status=='finished':
+                                from dataclasses import replace
+                                mapped=replace(mapped,verified_correction=True)
                             LOG.info("Sports.ru correction confirmed by ESPN: %s %s",registered.id,score)
                     if not mapped:
                         errors.append("sports_score_correction_pending")
