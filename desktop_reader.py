@@ -10,6 +10,46 @@ REQUESTS = Path('/var/lib/bubus-desktop-requests')
 OUTPUT = Path('/var/lib/bubus-media/verified')
 
 
+def archive_attached_album(db, chat, message_id, source, caption, items):
+    """Archive failed requests only after Telegram confirms a full public album."""
+    row=db.execute('''SELECT m.body FROM match_album_trials a JOIN messages m
+        USING(chat_id,message_id) WHERE a.chat_id=? AND a.message_id=?
+        AND a.source=? AND a.status='attached' ''',(chat,message_id,source)).fetchone()
+    if not row or not (row[0] or '').endswith('Видео голов: https://t.me/'+source):
+        return []
+    if not re.fullmatch(r'(?:idmanvideo|matchpremier)/[1-9]\d{0,11}',source):
+        return []
+    channel=source.split('/')[0]
+    archived=[]
+    for post,url in items:
+        if type(post) is not int or post<=0 or not url.startswith('https://'):
+            continue
+        stem=f'{channel}-{post}'
+        request=REQUESTS/(stem+'.json')
+        status=OUTPUT/(stem+'.status.json')
+        try:
+            if request.is_symlink() or status.is_symlink() or not request.is_file() or not status.is_file():
+                continue
+            stamp=request.stat().st_mtime_ns
+            if status.stat().st_mtime_ns<stamp or (OUTPUT/(stem+'.mp4')).exists() or (OUTPUT/request.name).exists():
+                continue
+            job=json.loads(request.read_text())
+            result=json.loads(status.read_text()).get('result')
+            if not result or result=='ready' or job.get('source')!=f'{channel}/{post}' or job.get('caption')!=caption[:3000]:
+                continue
+            folder=REQUESTS/'resolved'
+            if folder.is_symlink():
+                continue
+            folder.mkdir(mode=0o700,exist_ok=True)
+            target=folder/f'{stem}-album-{message_id}-{stamp}.json'
+            if not target.exists() and request.stat().st_mtime_ns==stamp:
+                request.rename(target)
+                archived.append(post)
+        except (OSError,ValueError,AttributeError):
+            continue
+    return archived
+
+
 def ready():
     try:
         beat = json.loads((OUTPUT/'heartbeat.json').read_text())

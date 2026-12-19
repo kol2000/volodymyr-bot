@@ -265,7 +265,17 @@ def run(args):
         ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
     # Temporary media are removed after success or failure, including automatic runs.
     with tempfile.TemporaryDirectory(prefix='album-', dir=STATE) as directory:
-        return render_and_attach(args, match, selection, score, items, original, Path(directory), ffmpeg)
+        render_and_attach(args, match, selection, score, items, original, Path(directory), ffmpeg)
+    if args.apply:
+        from desktop_reader import archive_attached_album
+        from attach_goal_video import setting
+        try:
+            with closing(sqlite3.connect((STATE/'bot.sqlite3').resolve().as_uri()+'?mode=ro',uri=True)) as db:
+                archived=archive_attached_album(db,setting(db,'chat_id'),args.message_id,args.source,text,items)
+            if archived:
+                print(f'Закрыто резервных заявок Desktop: {len(archived)}',flush=True)
+        except (OSError,sqlite3.Error,ValueError):
+            print('Альбом прикреплён, сверка очереди Desktop не завершена.',flush=True)
 
 
 def download_album_clip(url, source):
