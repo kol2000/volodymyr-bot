@@ -226,7 +226,7 @@ def coverage(rows,known,today,load_match):
     import soccer365_football as soccer
     from forecast_service import competition_kind
     expected=set();missing=set();other_day=0;unverified=0
-    names=[]
+    names=[];issues=[]
     for row in rows:
         key=(competition_kind(row['competition']),soccer.live_identity(row['home']),soccer.live_identity(row['away']))
         if not key[0]:continue
@@ -238,14 +238,20 @@ def coverage(rows,known,today,load_match):
             match=load_match(row)
             if datetime.fromtimestamp(match.kickoff,MOSCOW).date()!=today:
                 other_day+=1;continue
-        except Exception:
-            unverified+=1;continue
+        except Exception as exc:
+            unverified+=1
+            issues.append(f"{row['competition']} · {row['home']} — {row['away']} · {row.get('id','?')} · "
+                          f"ожидалась {today}, дата карточки недоступна ({type(exc).__name__})")
+            continue
         if key not in missing:names.append(f"{row['home']} — {row['away']}")
         expected.add(key);missing.add(key)
     detail=f'Матчи сегодня: {len(expected)}; без записи прогноза: {len(missing)}; матчи другой даты исключены: {other_day}'
     if missing:detail+=' · '+', '.join(names)
-    if unverified:detail+=f'; дата не подтверждена: {unverified}'
-    return result('warn' if missing or unverified else 'ok' if expected else 'unknown',detail)
+    if unverified:detail+=f'; дата не подтверждена: {unverified} · '+' · '.join(issues)
+    if missing or unverified:
+        detail+=datetime.now(MOSCOW).strftime(' · %d.%m %H:%M МСК')+' · повтор через ~5 мин. Сводка может быть неполной. При повторении проверьте календарь.'
+    return dict(result('warn' if missing or unverified else 'ok' if expected else 'unknown',detail),
+                expected=len(expected),missing=len(missing),unverified=unverified,issues=issues)
 
 
 def coverage_rows(day, journal, primary, matches, cached_rows):
@@ -315,13 +321,18 @@ def sources_and_coverage():
             r=read_observation(path)
             if datetime.fromtimestamp(r['kickoff'],MOSCOW).date()==today:
                 known.add((r['kind'],soccer.live_identity(r['home']),soccer.live_identity(r['away'])))
+        budget=3
         def lookup(row):
+            nonlocal budget
             if 'kickoff' in row:
                 from types import SimpleNamespace
                 return SimpleNamespace(kickoff=row['kickoff'])
             if row.get('fixture'):return row['fixture']
             if row.get('id','').startswith('fnk:'):
-                raise ValueError('FNK date unconfirmed')
+                if budget<=0 or not fnk.valid_url(row.get('url','')):
+                    raise ValueError('FNK date unconfirmed')
+                budget-=1
+                return fnk.parse_broadcast(fnk.fetch_html(row['url']),row)
             return soccer.broadcast(cached(row['url']) or '',row)
         out['Полнота прогнозов']=coverage(rows,known,today,lookup)
     except Exception as error:
