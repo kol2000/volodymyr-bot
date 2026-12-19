@@ -31,6 +31,7 @@ def record_quality(store, job, metrics):
     calls=job.get('_inference_calls',[])
     clean['retry_seconds']=sum(call.get('seconds',0) for call in calls[1:]
                                if type(call.get('seconds')) in (int,float) and math.isfinite(call['seconds']) and call['seconds']>=0)
+    clean['prompt_revision']=int(quality_stats.version(),16)
     mode = 'automatic' if job.get('automatic') else 'question' if job.get('thoughtful') else 'dialogue'
     if job.get('utility'):
         mode = 'utility'
