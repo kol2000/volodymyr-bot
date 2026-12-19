@@ -16,6 +16,19 @@ from goal_videos import VideoError
 
 
 class Stability(unittest.TestCase):
+    def test_expired_is_not_the_same_as_a_revoked_goal(self):
+        import sqlite3
+        from recover_goal_videos import active_card_filter
+        db=sqlite3.connect(':memory:')
+        self.addCleanup(db.close)
+        db.executescript("""
+            CREATE TABLE football_goal_posts(chat_id,message_id,match_id,payload);
+            CREATE TABLE jobs(chat_id,message_id,match_id);
+            INSERT INTO jobs VALUES(1,2,'a'),(1,3,'a'),(2,2,'a');
+            INSERT INTO football_goal_posts VALUES(1,2,'a','{"cancelled":true}'),(1,3,'a','{}');
+        """)
+        self.assertEqual(db.execute('SELECT count(*) FROM jobs j WHERE 1'+active_card_filter(db)).fetchone(),(2,))
+
     def test_round(self):
         rows=[dict(home=str(i),away='x',date='2027-01-30',gameweek=i//9+1,
                    kickoff_utc=None,schedule_status='TIME_UNCONFIRMED') for i in range(306)]

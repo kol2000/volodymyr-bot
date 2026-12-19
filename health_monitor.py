@@ -68,12 +68,13 @@ def desktop():
 
 def ordinary_video_search(conn,chat,mid,now):
     """Only routine waits or a completed history sweep can count as no match."""
+    from recover_goal_videos import active_card_filter
     jobs=conn.execute("""
         SELECT j.status,j.expires,d.checked,d.reason,d.detail,d.final_checked
         FROM goal_video_jobs j LEFT JOIN goal_video_diagnostics d USING(chat_id,message_id)
         WHERE j.chat_id=? AND j.match_id=? AND j.created BETWEEN ? AND ?
           AND (j.status='pending' OR (j.status='cancelled' AND d.reason='expired'))
-    """,(chat,mid,now-6*3600,now-1800)).fetchall()
+    """+active_card_filter(conn),(chat,mid,now-6*3600,now-1800)).fetchall()
     for status,expires,checked,reason,detail,sweep in jobs:
         if status=='pending':
             if not (expires>now and checked and checked>=now-1200 and reason=='waiting'
@@ -85,6 +86,7 @@ def ordinary_video_search(conn,chat,mid,now):
 
 
 def video_jobs():
+    from recover_goal_videos import active_card_filter
     now=time.time()
     with db() as conn:
         counts=dict(conn.execute("SELECT status,count(*) FROM goal_video_jobs WHERE (status IN ('editing','uncertain','album_editing','album_uncertain','failed') AND created>?) OR (status='pending' AND expires<?) GROUP BY status",(now-7*86400,now-900)))
@@ -94,6 +96,7 @@ def video_jobs():
             LEFT JOIN goal_video_diagnostics d USING(chat_id,message_id)
             WHERE j.created BETWEEN ? AND ? AND
               (j.status='pending' OR (j.status='cancelled' AND d.reason='expired'))
+            """+active_card_filter(conn)+"""
             GROUP BY j.chat_id,j.match_id HAVING count(*)>=2
         """,(now-6*3600,now-1800)).fetchall()
         names=[];unmatched=[];album_errors=[]

@@ -22,6 +22,16 @@ WINDOW=7*86400
 INTERVAL=300
 
 
+def active_card_filter(db):
+    """Only a cancellation on the football card rules out later recovery."""
+    columns={r[1] for r in db.execute('PRAGMA table_info(football_goal_posts)')}
+    if not {'chat_id','message_id','match_id','payload'}<=columns:
+        return ''
+    return """ AND NOT EXISTS (SELECT 1 FROM football_goal_posts p
+              WHERE p.chat_id=j.chat_id AND p.message_id=j.message_id AND p.match_id=j.match_id
+              AND CASE WHEN json_valid(p.payload) THEN json_extract(p.payload,'$.cancelled')=1 ELSE 1 END) """
+
+
 def eligible(row, reason, now):
     return (row[6]=='cancelled' and reason in ('expired','waiting','cancelled') and row[4]<=now
             and 0<=now-row[3]<=WINDOW)
@@ -64,7 +74,8 @@ def automatic(path=STATE/'bot.sqlite3',config=CONFIG,now=None):
                 or now-attach.setting(db,KEY+'catchup_checked',0)<INTERVAL):
             return
         rows=db.execute('SELECT j.*,d.reason FROM goal_video_jobs j LEFT JOIN goal_video_diagnostics d '
-                        'ON j.chat_id=d.chat_id AND j.message_id=d.message_id WHERE j.chat_id=? AND j.created>=?',
+                        'ON j.chat_id=d.chat_id AND j.message_id=d.message_id WHERE j.chat_id=? AND j.created>=?'
+                        +active_card_filter(db),
                         (chat,now-WINDOW)).fetchall()
         targets=[r[:7] for r in rows if eligible(r[:7],r[7],now)]
         cursor=attach.setting(db,KEY+'catchup_cursor',0)
