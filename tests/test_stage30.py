@@ -20,6 +20,19 @@ def load_tests(loader,tests,pattern):
 
 
 class Stats(unittest.TestCase):
+    def test_bins_and_rps(self):
+        from v8_audit import metrics
+        a=metrics([([.4,.3,.3],0),([0,1,0],1),([0,0,1],2)])
+        self.assertEqual(a['hits'],3)
+        self.assertEqual(a['bins'][1]['n'],1)
+        self.assertEqual(a['bins'][-1]['n'],2)
+        self.assertAlmostEqual(a['rps'],.075)
+
+    def test_no_future_result(self):
+        from v8_audit import baselines
+        m=dict(created=4,kickoff=5,competition='A',home='А',away='Б')
+        self.assertEqual(baselines(m,[(dict(m,kickoff=2),dict(checked=4))])[1],0)
+
     def test_sparse(self):
         from ai_audit import measure
         self.assertNotIn('p99',measure(range(90)))
