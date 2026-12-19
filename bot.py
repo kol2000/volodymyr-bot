@@ -983,6 +983,12 @@ class Bot:
             self.store.set('next_auto', time.time() + self.random.uniform(3600, 10800))
         if not self.allowed(chat_id):
             return
+        if command == '/football_audit':
+            if owner and private:
+                from football_audit import render
+                from health_monitor import read
+                self.notify(chat_id,render(read(STATE/'audit/latest.json')),message['message_id'])
+            return
         if command and command not in COMMUNITY_COMMANDS | FOOTBALL_COMMANDS | FEATURE_COMMANDS | LEARNING_COMMANDS | PARTICIPANT_COMMANDS | PERSONAL_COMMANDS | {'/read', '/bubus', '/predict', '/weather', '/convert', '/start', '/auto_on', '/auto_off', '/status', '/quality'}:
             return
         if (not private and user_id and (message.get('from', {}).get('username') or '').casefold() == TEASE_USERNAME

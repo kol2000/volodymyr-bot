@@ -493,6 +493,13 @@ def run(write=False,deep=False):
         except Exception as error:checks['Резервные копии']=result('error',type(error).__name__+' при создании бэкапа')
     if 'Резервные копии' not in checks:check('Резервные копии',backup_health)
     if write:
+        try:
+            from football_audit import update
+            from contextlib import closing
+            with closing(db()) as connection:
+                update(connection,checks,client,config.get('owner_id'),time.time())
+        except Exception as exc:
+            checks['Футбольный аудит']=result('warn',type(exc).__name__+' · проверьте историю сверки и журнал доставки')
         atomic(HEALTH/'report.json',dict(checked=time.time(),components=checks))
         incidents,notices=incident_step(read(HEALTH/'incidents.json'),checks,time.time())
         # Record notification attempt BEFORE send; uncertain delivery is not retried immediately.
