@@ -400,13 +400,18 @@ def backup():
                 src.backup(dst,pages=512)
                 if dst.execute('PRAGMA quick_check').fetchall()!=[('ok',)]:raise ValueError('Database backup integrity')
             extra.append((local,'state/'+rel))
-        with tarfile.open(archive,'w:gz') as tar:
+        with tarfile.open(archive,'w:gz',compresslevel=2,dereference=True) as tar:
+            from recovery_pack import enrich
+            enrich(tar,ROOT)
             for local,rel in extra:tar.add(local,arcname=rel)
             tar.add(copy,arcname='state/bot.sqlite3')
             if youtube_copy.exists():tar.add(youtube_copy,arcname='state/youtube_monitor/monitor.sqlite3')
             for rel in ('state/config.json','data/examples.jsonl','state/football_forecasts'):
                 path=ROOT/rel
-                if path.exists():tar.add(path,arcname=rel,filter=lambda info:None if info.issym() or info.islnk() else info)
+                if path.exists() and not path.is_symlink():
+                    for item in (path.rglob('*') if path.is_dir() else [path]):
+                        if item.is_file() and not item.is_symlink() and item.resolve().is_relative_to(ROOT.resolve()):
+                            tar.add(item,arcname=item.relative_to(ROOT),recursive=False)
         checksum=digest(archive)
         os.chmod(archive,0o600);os.replace(archive,target)
         atomic(target.with_suffix('.json'),dict(checked=time.time(),sha256=checksum,size=target.stat().st_size,sqlite='ok'))
