@@ -466,7 +466,12 @@ def automatic(path=STATE / 'bot.sqlite3', fetch=fetch_public, execute=run, now=N
     if not any(final_card(p[2]) for p in posts):
         return
     options = candidates(selected, posts, album_history(fetch,pages=8), now)
+    # Operator exclusions are local to the deployment and survive worker restarts.
+    skip_file = Path(path).parent / 'album_exclusions.txt'
+    excluded = set(skip_file.read_text(encoding='utf-8').split()) if skip_file.exists() else set()
     for option in options:
+        if option['source'] in excluded:
+            continue
         with database(path) as db:
             ensure_journal(db)
             db.execute('CREATE TABLE IF NOT EXISTS match_album_checks (chat_id INTEGER, message_id INTEGER, source TEXT, retry_at REAL, error TEXT, PRIMARY KEY(chat_id,message_id,source))')
@@ -480,6 +485,11 @@ def automatic(path=STATE / 'bot.sqlite3', fetch=fetch_public, execute=run, now=N
                        (chat,option['message_id'],option['source'],now+300,'preparing'))
         try:
             execute(SimpleNamespace(**option))
+            with database(path) as db:
+                db.execute("""DELETE FROM match_album_checks WHERE chat_id=? AND message_id=? AND source=?
+                           AND EXISTS (SELECT 1 FROM match_album_trials t WHERE t.chat_id=match_album_checks.chat_id
+                           AND t.message_id=match_album_checks.message_id AND t.source=match_album_checks.source
+                           AND t.status='attached')""",(chat,option['message_id'],option['source']))
         except Exception as error:
             with database(path) as db:
                 code=type(error).__name__

@@ -298,13 +298,13 @@ def run(write):
 
     print("\n=== WRITE SAFETY ===")
 
-    # The official DFL PDF was validated against
-    # the original fixture set.
-    #
-    # Calendar updates need an additional check.
-    #
-    # For now, fail closed instead of publishing
-    # an unverified calendar version.
+    if not previous.approved_transition(old_ids[0], new_ids[0]):
+        from bundesliga_dates import verify
+        from zoneinfo import ZoneInfo
+        today=fetched.astimezone(ZoneInfo('Europe/Berlin')).date()
+        rounds=verify(old_content,content,today)
+        proof=dict(previous=old_ids[0],calendar=content,checked=today.isoformat(),rounds=rounds)
+        publish_file(previous.revision_path(new_ids[0]),calendar.canonical(proof))
 
     require(
         previous.approved_transition(old_ids[0], new_ids[0]),

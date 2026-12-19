@@ -311,7 +311,7 @@ def load_all(leagues=None):
         if league == "Bundesliga":
             import football_europe_bundesliga_monitor_v2 as monitor
             latest = monitor.load_previous_observation()[0]
-            require(monitor.approved_transition(archive.name, monitor.dataset_id(latest)),
+            require(archive.name == monitor.INITIAL_ID and monitor.load_calendar(monitor.dataset_id(latest)) == latest,
                     "Unreviewed Bundesliga calendar")
             calendar = latest
 

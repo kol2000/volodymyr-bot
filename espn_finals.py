@@ -30,6 +30,8 @@ UECL = {
     'Линкольн':'Lincoln Red Imps', 'Линкольн Гибралтар':'Lincoln Red Imps', 'Хайдук Сплит':'Hajduk Split',
 }
 EXTRA = {
+    'Осасуна': ['Osasuna'], 'Малага': ['Malaga'], 'Сельта': ['Celta Vigo'],
+    'Атлетик Бильбао': ['Athletic Club'], 'Эльче': ['Elche'],
     'Кёльн': ['FC Cologne'], 'Эльферсберг': ['SV Elversberg'],
     'Алавес': ['Alaves'], 'Расинг Сантандер': ['Racing Santander'],
     'Атлетико Мадрид': ['Atletico Madrid'], 'Эспаньол': ['Espanyol'],
@@ -81,6 +83,15 @@ def final(record, fetch=scoreboard):
     return _verified_score(record, fetch, live=False)
 
 
+def confirms_schedule(match, fetch=scoreboard):
+    record=dict(home=match.home, away=match.away, kickoff=match.kickoff,
+                competition=match.competition, match_id=match.id, kind='european_league')
+    try:
+        return _verified_score(record, fetch, live=False, scheduled=True) is True
+    except (FootballError, OSError, ValueError):
+        return False
+
+
 def confirms_correction(match, fetch=scoreboard):
     """Only for a disputed score. Live observations never settle forecasts."""
     record=dict(home=match.home,away=match.away,kickoff=match.kickoff,
@@ -89,7 +100,7 @@ def confirms_correction(match, fetch=scoreboard):
         other=_verified_score(record,fetch,live=match.status in ('live','break'))
     except (FootballError,OSError,ValueError):
         return False
-    if match.status=='finished' and competition_key(match.competition)=='uecl':
+    if match.status=='finished':
         if [g.score for g in match.goals]!=[g.score for g in other.goals]:
             return False
     return (match.status in ('live','break','finished') and match.kickoff==other.kickoff
@@ -131,7 +142,7 @@ def regulation_goals(event, fixture, sides, scores):
     return tuple(goals)
 
 
-def _verified_score(record, fetch, *, live):
+def _verified_score(record, fetch, *, live, scheduled=False):
     friendly=(not live and record['kind']=='national' and record['competition']=='Товарищеские матчи (сборные)')
     league = LEAGUES.get(competition_key(record['competition']))
     conference=record['kind']=='sports_correction' and competition_key(record['competition'])=='uecl'
@@ -168,6 +179,11 @@ def _verified_score(record, fetch, *, live):
         status = event['status']['type']
         if not re.fullmatch(r'\d+', event['id']):
             raise FootballError('espn_bad_id')
+        if scheduled:
+            kick = datetime.fromisoformat(event['date'].replace('Z','+00:00'))
+            return (status['name']=='STATUS_SCHEDULED' and status['state']=='pre'
+                    and status['completed'] is False and kick.tzinfo is not None
+                    and kick.timestamp()==record['kickoff'])
         if live:
             if status['state']!='in' or status['completed'] is not False or status['name'] not in (
                     'STATUS_FIRST_HALF','STATUS_HALFTIME','STATUS_SECOND_HALF'):
@@ -183,7 +199,8 @@ def _verified_score(record, fetch, *, live):
             raise FootballError('espn_score')
         if friendly and kick.timestamp()!=record['kickoff']:
             raise FootballError('espn_wrong_kickoff')
-        goals=regulation_goals(event,event['competitions'][0],sides,scores) if friendly or (conference and not live) else ()
+        verify_goals=friendly or (record['kind']=='sports_correction' and not live)
+        goals=regulation_goals(event,event['competitions'][0],sides,scores) if verify_goals else ()
     except (ValueError, KeyError, TypeError, IndexError, AttributeError) as exc:
         raise FootballError('espn_unverified') from exc
     return Match(record['match_id'], record['competition'], record['home'], record['away'],

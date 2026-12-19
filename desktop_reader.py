@@ -85,10 +85,38 @@ def download(clip):
         if not ready():
             raise VideoError('desktop_unavailable')
         status = OUTPUT/(stem+'.status.json')
-        if status.exists():
-            # Failed UI verification requires investigation, not blind retries.
-            raise VideoError('desktop_check_required')
         target = REQUESTS/(stem+'.json')
+        if status.exists():
+            # Only retry a missing caption, never a failed identity or media check.
+            if status.is_symlink() or target.is_symlink() or not target.is_file() or video.exists():
+                raise VideoError('desktop_check_required')
+            stamp=status.stat().st_mtime_ns
+            if target.stat().st_mtime_ns>stamp:
+                raise VideoError('desktop_pending')
+            job=json.loads(target.read_text())
+            result=json.loads(status.read_text())
+            if (not isinstance(job,dict) or not isinstance(result,dict)
+                    or result.get('result')!='caption_not_visible' or result.get('stage')!='find_caption'
+                    or job.get('source')!=source or not clip.text.strip()
+                    or job.get('caption')!=clip.text[:3000] or type(job.get('retry',0)) is not int
+                    or not 0<=job.get('retry',0)<2):
+                raise VideoError('desktop_check_required')
+            if time.time()-stamp/1e9 < (90,300)[job.get('retry',0)]:
+                raise VideoError('desktop_pending')
+            import tempfile
+            with tempfile.NamedTemporaryFile(dir=REQUESTS,delete=False) as f:
+                tmp=Path(f.name)
+                try:
+                    job['retry']=job.get('retry',0)+1
+                    f.write(json.dumps(job,ensure_ascii=False).encode())
+                    f.flush()
+                    tmp.chmod(0o640)
+                    if (target.stat().st_mtime_ns<=stamp and status.stat().st_mtime_ns==stamp
+                            and not video.exists() and not meta.exists()):
+                        tmp.replace(target)
+                finally:
+                    tmp.unlink(missing_ok=True)
+            raise VideoError('desktop_pending')
         if not target.exists():
             temporary = target.with_suffix('.tmp')
             temporary.write_text(json.dumps(dict(source=source, caption=clip.text[:3000]),ensure_ascii=False), encoding='utf-8')

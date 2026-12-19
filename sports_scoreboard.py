@@ -274,7 +274,7 @@ class SportsScoreboard:
                     )
 
                 conflict = (reason=='unverified_score_transition' and registered.status=='finished'
-                            and competition_key(registered.competition)=='uecl')
+                            and competition_key(registered.competition) in ('uecl','epl','seriea','laliga','bundesliga','ligue1'))
                 if (reason=='observed_score_regression' or conflict) and previous and previous.get('status') in ('live','break'):
                     score=(registered.home_score,registered.away_score,registered.status,
                            tuple(g.score for g in registered.goals))

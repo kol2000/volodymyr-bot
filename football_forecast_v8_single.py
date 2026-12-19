@@ -202,6 +202,21 @@ def single_match_ready(info, now=None):
     )
 
 
+def confirmed_shift(match, rows, league, home, away, day):
+    """Only undetermined dates of unique, unplayed fixtures with two current sources."""
+    from espn_finals import confirms_schedule
+    pair = [r for r in rows if r['competition']==league and r['home']==home and r['away']==away]
+    if len(pair)!=1 or not str(match.id).startswith(('sports:', 'fnk:')):
+        return []
+    row=pair[0]
+    if (row.get('schedule_status')!='DISCOVERED' or row.get('state_status')!='STATE_UNAVAILABLE'
+            or row.get('kickoff_verified') is not False or row.get('kickoff_candidate_utc') is not None
+            or any(row.get(k) is not None for k in ('finished','home_score','away_score','result_source','result_date'))
+            or not row.get('date') or not 1<=abs((date.fromisoformat(row['date'])-day).days)<=3):
+        return []
+    return pair if confirms_schedule(match) else []
+
+
 def supported_source_match(match, now):
     """Retain provider identity; never invent a Soccer365 ID for an FNK game."""
     if re.fullmatch(r's365:\d+', str(match.id)):
@@ -376,6 +391,8 @@ def calculate_match(match, now=None):
         )
     ]
 
+    if not matching and (day-as_of).days <= research.HORIZON_DAYS:
+        matching = confirmed_shift(match, season["matches"], league, home, away, day)
     if len(matching) != 1:
         raise V8Unavailable(
             "Match not uniquely identified "

@@ -1,5 +1,14 @@
 # Проверка ВМ после развёртывания
 
+20.12.2026. Смена даты Бундеслиги до трёх дней принимается только для будущих
+игр без времени при совпадении всех девяти пар и дат тура с bundesliga.com.
+Сохранять `state/football_live/calendars/bundesliga_dfl_dates/` вместе с наблюдениями.
+Для исключения старого альбома из автоматической склейки добавьте его источник
+в `state/album_exclusions.txt` (один channel/post на строку). Не стирать журнал попыток.
+Desktop повторяет только caption_not_visible на этапе find_caption через 90 и 300 с.
+V8 для DISCOVERED сверяет с ESPN точный старт и пару при сдвиге до трёх дней.
+Проверка — `PYTHONPATH=tests python3 -B -m unittest test_football_stability`.
+
 15.12.2026. Ubuntu 24.04, Python 3.12. Запуск из корня проекта.
 
 ```bash

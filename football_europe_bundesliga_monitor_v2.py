@@ -208,11 +208,29 @@ INITIAL_ID = "e20b6cca4ccd73b50aa8789258a07284f164931830f29f67124814e75238768a"
 JAN14_ID = "0c30c406c84768e5398bbef846bc71e21f4c0893f1199541c411723f773d8585"
 
 
+def revision_path(identifier):
+    require(valid_hash(identifier), "Invalid revision ID")
+    return BASE / "bundesliga_dfl_dates" / (identifier + ".json")
+
+
 def approved_transition(old, new):
-    return old == new or (old, new) == (INITIAL_ID, JAN14_ID)
+    if old == new or (old, new) == (INITIAL_ID, JAN14_ID):
+        return True
+    if not valid_hash(new) or not revision_path(new).is_file():
+        return False
+    return read_json(revision_path(new))['previous']==old
 
 
 def load_calendar(identifier):
+    if revision_path(identifier).is_file():
+        from datetime import date
+        from bundesliga_dates import verify
+        proof=read_json(revision_path(identifier))
+        content=proof['calendar']
+        require(dataset_id(content)==identifier and proof['previous']!=identifier, "Invalid DFL revision")
+        verify(load_calendar(proof['previous']),content,date.fromisoformat(proof['checked']),
+               lambda n: proof['rounds'][str(n)])
+        return content
     # Rebuild the signed-off revision without replacing the initial season archive.
     if identifier == JAN14_ID:
         content = load_calendar(INITIAL_ID)
