@@ -63,7 +63,7 @@ def attach_confirmed_timeline(match, selection, path, chat, now, *, allow_partia
     return restore(confirmed, path, chat, allow_partial=True) if allow_partial else restore(confirmed, path, chat)
 
 
-def automatic(path=STATE/'bot.sqlite3',config=CONFIG,now=None):
+def automatic(path=STATE/'bot.sqlite3',config=CONFIG,now=None, *, fetch=fetch_public):
     now=time.time() if now is None else now
     with closing(sqlite3.connect(Path(path).resolve().as_uri()+'?mode=ro',uri=True)) as db:
         chat=attach.setting(db,'chat_id')
@@ -92,13 +92,31 @@ def automatic(path=STATE/'bot.sqlite3',config=CONFIG,now=None):
     # Advance even when old matches have no clips or their source is unavailable.
     with attach.database(path) as db:
         db.execute('INSERT OR REPLACE INTO settings VALUES (?,?)',(KEY+'catchup_cursor',json.dumps(batch[-1][1])))
+    since=datetime.fromtimestamp(min(row[3] for row in batch)-600,MOSCOW).date()
+    clips=[]
+    def partial(channel, reason):
+        print(f'Догон голов: неполная история {channel} ({reason})',flush=True)
+    for channel in CHANNELS:
+        skipped=[]
+        try:
+            clips.extend(channel_history(channel,since,8,fetch=fetch,skipped=skipped,on_partial=partial))
+            if desktop_ready():
+                clips.extend(replace(c,url='desktop-reader:'+c.link) for c,r in skipped if r=='public_media_too_big')
+        except Exception as error:
+            print('Догон голов: '+channel+' '+type(error).__name__,flush=True)
+    clips=list({c.link:c for c in clips if c.link not in used and c.timestamp<=now+120}.values())
+    if not clips:return
+    latest=max(c.timestamp for c in clips)
     for row in batch:
+        if latest < row[3]-600:continue
         if row[2] not in selection or row[1] not in posts:continue
         sel=dict(selection[row[2]])
         if excluded_competition(sel['competition']):continue
         sel['clock']=datetime.fromtimestamp(sel['kickoff'],MOSCOW).strftime('%H:%M')
         try:
             if row[2] not in cache:
+                # One attempt per fixture per pass, including unavailable sources.
+                cache[row[2]] = None
                 refreshed = refresh_match(
                     sel, retained_max_age=WINDOW
                 )
@@ -124,6 +142,7 @@ def automatic(path=STATE/'bot.sqlite3',config=CONFIG,now=None):
 
                 cache[row[2]] = refreshed
             match=cache[row[2]]
+            if match is None:continue
             jobs=jobs_for_posts(match,[(row[1],row[3],posts[row[1]])])
             if len(jobs)!=1:continue
             job=jobs[0];job.update(match_url=match.url)
@@ -141,17 +160,6 @@ def automatic(path=STATE/'bot.sqlite3',config=CONFIG,now=None):
                 flush=True,
             )
     if not plans:return
-    since=datetime.fromtimestamp(min(j['created'] for _,j,_,_ in plans),MOSCOW).date()
-    clips=[]
-    for channel in CHANNELS:
-        skipped=[]
-        try:
-            clips.extend(channel_history(channel,since,8,skipped=skipped))
-            if desktop_ready():
-                clips.extend(replace(c,url='desktop-reader:'+c.link) for c,r in skipped if r=='public_media_too_big')
-        except Exception as error:
-            print('Догон голов: '+channel+' '+type(error).__name__,flush=True)
-    clips=list({c.link:c for c in clips}.values())
     # Fresh target context replaces its stale live-match payload for comparison.
     pool={temporal_identity(j):j for j in peers}
     pool.update({temporal_identity(j):j for _,j,_,_ in plans})

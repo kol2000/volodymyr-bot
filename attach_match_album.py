@@ -23,8 +23,12 @@ from replay_goal_videos import read_history
 
 
 def album(html, source):
-    channel, number = source.split('/')
     posts = [n for n in Document(html).root.walk() if n.attrs.get('data-post') == source]
+    return _album_from_posts(posts, source)
+
+
+def _album_from_posts(posts, source):
+    channel, number = source.split('/')
     if len(posts) != 1:
         raise AttachError('Альбом не найден однозначно.')
     post = posts[0]
@@ -386,6 +390,20 @@ def was_attempted(db, chat, message_id, source):
                            (chat, message_id, source)).fetchone())
 
 
+def run_scan(albums, singles, fetch=fetch_public, clock=time.monotonic):
+    """Share successful preview reads only within one short worker pass."""
+    from functools import lru_cache
+    started = clock()
+    preview = lru_cache(maxsize=16)(fetch)
+    try:
+        albums(fetch=preview)
+        if clock() - started >= 90:
+            preview.cache_clear()
+        singles(fetch=preview)
+    finally:
+        preview.cache_clear()
+
+
 def album_history(fetch=fetch_public, pages=4):
     result = {}
     for channel in CHANNELS:
@@ -393,16 +411,19 @@ def album_history(fetch=fetch_public, pages=4):
         for _ in range(pages):
             try:
                 html = fetch('https://t.me/s/' + channel + (f'?before={cursor}' if cursor else ''))
-                ids = [n.attrs['data-post'] for n in Document(html).root.walk()
-                       if re.fullmatch(re.escape(channel)+r'/\d+', n.attrs.get('data-post', ''))]
-                for source in ids:
+                index = {}
+                for node in Document(html).root.walk():
+                    source = node.attrs.get('data-post', '')
+                    if re.fullmatch(re.escape(channel)+r'/\d+', source):
+                        index.setdefault(source, []).append(node)
+                for source, posts in index.items():
                     try:
-                        text, stamp, items = album(html, source)
+                        text, stamp, items = _album_from_posts(posts, source)
                         result[source] = dict(source=source, text=text, stamp=stamp,
                                               children=[i[0] for i in items])
                     except (AttachError, ValueError):
                         continue
-                numbers = [int(i.split('/')[1]) for i in ids]
+                numbers = [int(i.split('/')[1]) for i in index]
                 if not numbers or (cursor is not None and min(numbers) >= cursor):
                     break
                 cursor = min(numbers)
@@ -414,12 +435,13 @@ def album_history(fetch=fetch_public, pages=4):
 
 def candidates(selected, posts, albums, now):
     result = []
+    selections = list(unique_selections(selected))
+    posts = [(mid, created, body) for mid, created, body in posts
+             if final_card(body) and 0 <= now-created <= 7*86400]
     for entry in albums:
         found = []
         for message_id, created, original in posts:
-            if not final_card(original) or not 0 <= now-created <= 7*86400:
-                continue
-            for selection in unique_selections(selected):
+            for selection in selections:
                 if selection.get('status') != 'finished' or excluded_competition(selection['competition']):
                     continue
                 score = (selection.get('home_score'), selection.get('away_score'))
@@ -521,9 +543,8 @@ if __name__ == '__main__':
         with (STATE / 'match-albums.lock').open('a') as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             if args.auto:
-                automatic()
                 from recover_goal_videos import automatic as recover_goals
-                recover_goals()
+                run_scan(automatic, recover_goals)
             elif args.date and args.message_id and args.source:
                 run(args)
             else:

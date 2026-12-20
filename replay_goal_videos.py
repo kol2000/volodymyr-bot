@@ -80,14 +80,20 @@ def jobs_for_posts(match, posts):
     return jobs
 
 
-def channel_history(channel, day, pages, fetch=fetch_public, skipped=None):
+def channel_history(channel, day, pages, fetch=fetch_public, skipped=None, *, on_partial=None):
     """Bounded public pagination; signed media URLs remain in memory only."""
     start = datetime.combine(day, daytime(), MOSCOW).timestamp()
     result, cursor = {}, None
     for _ in range(pages):
         url = 'https://t.me/s/' + channel + (f'?before={cursor}' if cursor else '')
-        html = fetch(url)
-        clips = parse_channel(html, channel, skipped=skipped)
+        try:
+            html = fetch(url)
+            clips = parse_channel(html, channel, skipped=skipped)
+        except (FootballError, VideoError, OSError, ValueError, RecursionError) as error:
+            if cursor is None or on_partial is None:
+                raise
+            on_partial(channel, type(error).__name__)
+            break
         for clip in clips:
             result[clip.post_id] = clip
         ids = [int(m[1]) for n in Document(html).root.walk()
