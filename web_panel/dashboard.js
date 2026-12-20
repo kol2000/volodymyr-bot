@@ -15,7 +15,47 @@ function stats(id,values){el(id).replaceChildren(...values.map(([label,value,hin
 function view(name){document.querySelectorAll('[data-page]').forEach(n=>n.hidden=n.dataset.page!==name);document.querySelectorAll('[data-view]').forEach(n=>{const yes=n.dataset.view===name;n.classList.toggle('active',yes);n.setAttribute('aria-pressed',String(yes));});}
 document.querySelectorAll('[data-view]').forEach(n=>n.addEventListener('click',()=>view(n.dataset.view)));
 document.querySelectorAll('[data-open]').forEach(n=>n.addEventListener('click',()=>view(n.dataset.open)));
+function audit(report){
+ const page=document.querySelector('[data-page="diagnostics"]');
+ if(!page)return;
+ let block=el('audit-block');
+ if(!block){
+   block=node('section',undefined,'card wide');block.id='audit-block';page.prepend(block);
+   block.append(node('h2','Аудит и аналитика'));
+   const selector=node('select');selector.id='audit-days';selector.setAttribute('aria-label','Период оценки V8');
+   for(const [key,text] of [['all','Весь журнал'],['season','Сезон'],['90','90 дней'],['30','30 дней'],['14','14 дней'],['7','7 дней']]){
+     const option=node('option',text);option.value=key;selector.append(option);
+   }
+   for(const [id,title] of [['state','Состояние'],['ball','Футбол и видео'],['v8','V8 · исходы и ошибки'],['base','Сравнение на тех же матчах'],['cal','Калибровка · прогноз / факт'],['perf','ИИ · последние 7 дней'],['events','Изменения состояния']]){
+     block.append(node('h3',title));if(id==='v8')block.append(selector);
+     const box=node('div',undefined,'table-wrap');box.id='audit-'+id;block.append(box);
+   }
+ }
+ if(!report){empty('audit-state','Ожидаем первый снимок');for(const id of ['ball','v8','base','cal','perf','events'])empty('audit-'+id);return;}
+ const s=report.status,fmt=x=>Number.isFinite(x)?x.toFixed(3):'—',pct=x=>Number.isFinite(x)?(100*x).toFixed(1)+'%':'—';
+ rows('audit-state',[row(s.version,time(s.checked),Date.now()/1000>s.expires?'Снимок устарел':'Критических ошибок '+s.critical+' · предупреждений '+s.warnings),
+ row('Резервная копия',time(s.last_backup)),row('Расчёт аналитики',time(report.checked),Date.now()/1000-report.checked>7200?'Аналитика устарела':'Обновляется раз в час'),
+ row('Матчей сегодня',s.coverage.expected??'—','В игре '+s.active_matches+' · завершено '+(s.matches.finished||0)+' · переносов '+(s.matches.postponed||0)+' · дата не подтверждена '+(s.coverage.unverified??'—')),
+ row('В очереди видео',s.video_queue.pending||0,'За последние сутки')]);
+ table('audit-ball',['Дней','Матчи','Без итога','Голы в постах','Видео','Охват','Альбомы','Ошибки','Клипы Idman / МП'],Object.entries(report.football).map(([k,r])=>[k,r.found,r.without_result,r.published,r.videos,r.coverage==null?'—':r.coverage+'%',Object.values(r.albums).reduce((a,b)=>a+b,0),r.technical,(r.sources.idmanvideo||0)+' / '+(r.sources.matchpremier||0)]));
+ const day=report.daily;
+ if(day)el('audit-ball').append(row('Аудит '+day.last,'Проверить '+day.review,'Без сопоставления '+day.unmatched_final_goals+' · пропуски прогнозов '+day.missed_predictions+' · отмены '+day.revoked+' · дубли '+day.duplicates+' · '+day.services));
+ const select=el('audit-days');
+ select.onchange=()=>{
+   const series=report.v8[select.value]||{},summary=series['Все'];
+   table('audit-v8',['Лига','Исходы','Точность','Точный счёт','Brier','Log Loss','RPS'],Object.entries(series).map(([name,x])=>[name,x.hits+'/'+x.n,pct(x.accuracy),x.exact,fmt(x.brier),fmt(x.loss),fmt(x.rps)]));
+   const labels={mode:'Частый исход',home:'Хозяева',frequency:'Частоты',elo:'Elo',poisson:'Пуассон'};
+   table('audit-base',['Алгоритм','Верно','Точность','Brier'],Object.entries(summary?.baselines||{}).map(([k,v])=>[labels[k],v.hits,pct(v.accuracy),fmt(v.brier)]));
+   table('audit-cal',['Интервал','Матчи','Прогноз','Факт','Доля верных'],(summary?.bins||[]).map(b=>{
+     const bar=node('progress');bar.max=1;bar.value=b.actual||0;bar.setAttribute('aria-label',pct(b.actual));
+     return [pct(b.lo)+' – '+pct(b.hi),b.n,pct(b.mean),pct(b.actual),b.n?bar:'—'];
+   }));
+ };select.onchange();
+ table('audit-perf',['Версия инструкций','Попытки','Ответы','Среднее, с','Медиана, с','P95, с','Повторы'],Object.entries(report.ai.groups).map(([k,v])=>[k==='unknown'?'Без версии':k,v.n,v.sent,fmt(v.timings.total_seconds.mean),fmt(v.timings.total_seconds.median),fmt(v.timings.total_seconds.p95),v.retries]));
+ rows('audit-events',s.events.slice(-8).reverse().map(e=>row(e.name,e.status,time(e.at))));
+}
 function render(data){
+ audit(data.audit);
   const read=name=>data[name]?.available?data[name].data:null;
  const units=read('units'),health=read('health'),yt=read('youtube'),chat=read('chat'),fc=read('forecasts');
  const staleHealth=!health||Date.now()/1000-health.checked>900;

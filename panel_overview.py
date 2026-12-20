@@ -80,6 +80,15 @@ class Overview:
                 except Exception:
                     data[name]=dict(available=False,data=None)
                     data['errors'].append(name)
+            try:
+                status=read_json(self.state/'health.json')
+                report=read_json(self.state/'audit/analysis.json')
+                daily=self.state/'audit/latest.json'
+                data['audit']=dict(status={k:status.get(k) for k in ('checked','expires','events','version','critical','warnings','matches','active_matches','coverage','last_backup','prompt','video_queue')},
+                    ai=report['ai'],v8=report['v8']['periods'],checked=report['checked'],
+                    football=report['football'],daily=read_json(daily) if daily.exists() else None)
+            except (OSError,ValueError,TypeError,KeyError):
+                data['audit']=None
             self.cached=data;self.cached_at=self.clock();return data
 
     def health(self):
