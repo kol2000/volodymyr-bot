@@ -9,7 +9,7 @@ from pathlib import Path
 TREES=('football_live','football_expansion','football_forward','football_backtest',
        'football_v8_shadow','football_v8_europe_evaluation','football_v8_epl_shadow',
        'football_v8_laliga_shadow','football_v8_ligue1_shadow','football_v8_seriea_shadow',
-       'album_exclusions.txt','health/incidents.json')
+       'album_exclusions.txt','health/incidents.json','panel-auth.json','audit','football_audit_owner.enabled')
 
 
 def enrich(tar,root):
