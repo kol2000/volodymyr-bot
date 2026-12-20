@@ -39,13 +39,13 @@ def match_clip(clip, goals, home_codes, away_codes):
         hits = []
 
         for observation in clip.get("observations", []):
-            result = observation.get("result", {})
+            result = observation.get("result") or {}
 
-            if result.get("visible") is not True:
+            if not isinstance(result, dict) or result.get("visible") is not True:
                 continue
 
-            home = str(result.get("home_team") or "").upper()
-            away = str(result.get("away_team") or "").upper()
+            home = str(result.get("home_team") or "").strip().upper()
+            away = str(result.get("away_team") or "").strip().upper()
 
             if home not in home_codes or away not in away_codes:
                 continue
@@ -90,7 +90,9 @@ def match_clip(clip, goals, home_codes, away_codes):
     distinct_clocks = len({h["clock"] for h in hits})
 
     coherent = any(
-        0 < b["frame"] - a["frame"]
+        b["frame"] - a["frame"] >= 2
+        and b["clock"] > a["clock"]
+        and sum(b["score"]) >= sum(a["score"])
         and abs(
             (b["clock"] - a["clock"])
             - (b["frame"] - a["frame"])

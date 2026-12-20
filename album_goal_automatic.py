@@ -65,15 +65,19 @@ def discover(path=DB, now=None):
         """, (chat, now-WINDOW)).fetchall()
 
         jobs = db.execute("""
-            SELECT message_id,match_id,
-                   payload,status,expires
-            FROM goal_video_jobs
-            WHERE chat_id=? AND created>=?
+            SELECT j.message_id,j.match_id,
+                   j.payload,j.status,j.expires,d.reason
+            FROM goal_video_jobs j
+            JOIN football_goal_posts p USING(chat_id,message_id,match_id)
+            LEFT JOIN goal_video_diagnostics d USING(chat_id,message_id)
+            WHERE j.chat_id=? AND j.created>=?
+              AND CASE WHEN json_valid(p.payload)
+                  THEN coalesce(json_extract(p.payload,'$.cancelled'),0)=0 ELSE 0 END
         """, (chat, now-WINDOW)).fetchall()
 
     grouped = {}
 
-    for mid, match_id, raw, status, expires in jobs:
+    for mid, match_id, raw, status, expires, reason in jobs:
         job = json.loads(raw)
 
         grouped.setdefault(match_id, []).append({
@@ -81,6 +85,7 @@ def discover(path=DB, now=None):
             "job": job,
             "status": status,
             "expires": expires,
+            "eligible": (status == "cancelled" and expires <= now and reason in ("expired","waiting")),
         })
 
     result = []
@@ -126,8 +131,7 @@ def discover(path=DB, now=None):
 
         missing = [
             row for row in rows
-            if row["status"] == "cancelled"
-            and row["expires"] <= now
+            if row["eligible"]
         ]
 
         if not missing:
@@ -148,6 +152,7 @@ def discover(path=DB, now=None):
                 "player": goal["player"],
                 "after": list(goal["score"]),
                 "status": row["status"],
+                "eligible": row["eligible"],
             })
 
         if len(goals) != (
@@ -188,6 +193,7 @@ def discover(path=DB, now=None):
             "source": source,
             "final_message_id": final_mid,
             "match_id": selection["id"],
+            "kickoff": selection["kickoff"],
             "home": selection["home"],
             "away": selection["away"],
             "final_score": previous,
@@ -200,6 +206,11 @@ def discover(path=DB, now=None):
 
 def automatic(analyze=False):
     candidates = discover()
+    from album_goal_delivery import enabled_since, excluded, process_reports, team_codes
+    start = enabled_since(DB)
+    candidates = [c for c in candidates if not excluded(DB, c['source'])
+                  and (not start or c['kickoff'] >= start)]
+    candidates.sort(key=lambda c: c['kickoff'], reverse=True)
 
     print(
         "Album goal recovery: candidates=",
@@ -234,7 +245,7 @@ def automatic(analyze=False):
         report = folder / "report_enriched.json"
         attempt = folder / "automatic_attempt.json"
 
-        if report.exists():
+        if report.exists() and not incomplete(report):
             continue
 
         if attempt.exists():
@@ -267,7 +278,7 @@ def automatic(analyze=False):
 
             from album_goal_recovery import enrich_scoreboards
 
-            enrich_scoreboards(folder)
+            enrich_scoreboards(folder, codes=team_codes(candidate))
 
             attempt.write_text(json.dumps({
                 "started": time.time(),
@@ -289,6 +300,20 @@ def automatic(analyze=False):
 
         # At most one new album per pass.
         break
+
+    process_reports(candidates, ANALYSIS, DB)
+
+
+def incomplete(path):
+    try:
+        clips = json.loads(path.read_text())['clips']
+        return not clips or any(
+            c.get('error') != 'duplicate_video' and
+            (c.get('error') or not any(o.get('result') for o in c['observations']))
+            for c in clips
+        )
+    except (ValueError, KeyError, TypeError):
+        return True
 
 
 if __name__ == "__main__":

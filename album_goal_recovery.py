@@ -53,9 +53,11 @@ def bounded_download(url, source):
     result = subprocess.run(
         [
             sys.executable, "-B", "-c",
-            "import sys; "
-            "from attach_match_album import download_album_clip; "
-            "sys.stdout.buffer.write(download_album_clip(sys.argv[1], sys.argv[2]))",
+            "import sys, contextlib\n"
+            "with contextlib.redirect_stdout(sys.stderr):\n"
+            "    from attach_match_album import download_album_clip\n"
+            "    data = download_album_clip(sys.argv[1], sys.argv[2])\n"
+            "sys.stdout.buffer.write(data)",
             url, source
         ],
         stdout=subprocess.PIPE,
@@ -305,7 +307,7 @@ if __name__ == "__main__":
     main()
 
 
-def enrich_scoreboards(root, endpoint=ENDPOINT):
+def enrich_scoreboards(root, endpoint=ENDPOINT, *, codes=None):
     root = Path(root)
     report = json.loads((root / "report.json").read_text())
 
@@ -320,7 +322,11 @@ def enrich_scoreboards(root, endpoint=ENDPOINT):
                 "home_score", "away_score", "clock"
             )
 
-            if result.get("visible") is True and all(
+            teams_ok = not codes or not all(codes) or all(
+                str(result.get(key) or '').strip().upper() in allowed
+                for key, allowed in zip(('home_team','away_team'), codes)
+            )
+            if teams_ok and result.get("visible") is True and all(
                 result.get(key) is not None
                 for key in required
             ):

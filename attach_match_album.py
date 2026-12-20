@@ -143,7 +143,34 @@ def join_videos(paths, output, ffmpeg):
     return durations, actual
 
 
-def refresh_match(selection, *, retained_max_age=6*3600):
+def archived_sports_url(html, selection):
+    """A pair URL may now refer to the return leg. Never guess a game URL."""
+    from sports_ssr import extract_match_state
+    from sports_source import parse_time
+    from soccer365_football import live_identity
+    if (selection.get('status') != 'finished'
+            or not re.fullmatch(r'sports:\d+', selection.get('id',''))):
+        return None
+    history = extract_match_state(html).get('football-online-historic-games') or {}
+    games = (history.get('versus') or {}).get('list') or []
+    rows = [r for r in games if isinstance(r,dict) and 'sports:'+str(r.get('id'))==selection['id']]
+    if len(rows) != 1:
+        return None
+    row = rows[0]
+    link = row.get('link') or ''
+    if (not re.fullmatch(r'/football/match/\d+/',link)
+            or parse_time(row.get('scheduledAt')) != selection['kickoff']
+            or (row.get('tournament') or {}).get('name') != selection['competition']):
+        return None
+    for side in ('home','away'):
+        team = row.get(side) or {}
+        if (live_identity(team.get('name','')) != live_identity(selection[side])
+                or type(team.get('score')) is not int or team['score'] != selection.get(side+'_score')):
+            return None
+    return 'https://www.sports.ru'+link
+
+
+def refresh_match(selection, *, retained_max_age=6*3600, allow_archive=False):
     if selection.get("source") == "Sports.ru" or selection.get("id", "").startswith("sports:"):
         from soccer365_football import live_identity
         from sports_shadow import fetch_match
@@ -152,8 +179,18 @@ def refresh_match(selection, *, retained_max_age=6*3600):
         from dataclasses import replace
         if not sports_url(selection['url']):
             raise AttachError("Некорректная ссылка Sports.ru")
-        match = parse_match(fetch_match(selection['url']))
-        if (match.url != selection['url'] or match.kickoff != selection['kickoff']
+        url = selection['url']
+        html = fetch_match(url)
+        match = parse_match(html)
+        if allow_archive and selection.get('id','').startswith('sports:') and selection['id'] != match.id:
+            historical = archived_sports_url(html,selection)
+            if historical and historical != url:
+                url = historical
+                match = parse_match(fetch_match(url))
+                if (match.status != 'finished' or match.competition != selection['competition'] or
+                        (match.home_score,match.away_score) != (selection['home_score'],selection['away_score'])):
+                    raise AttachError('Итог архивного матча Sports.ru изменился.')
+        if (match.url != url or match.kickoff != selection['kickoff']
                 or not selection.get('id')
                 or live_identity(match.home) != live_identity(selection['home'])
                 or live_identity(match.away) != live_identity(selection['away'])

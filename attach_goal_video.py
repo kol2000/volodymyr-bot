@@ -109,10 +109,12 @@ def check_cancelled(db, chat, message_id, match, job, pending=False):
         raise AttachError('Сохранённое задание не подтверждает тот же разрешённый матч и гол.')
 
 
-def reserve(path, chat, message_id, match, job, original, clip, digest, resume_cancelled=False, resume_pending=False):
+def reserve(path, chat, message_id, match, job, original, clip, digest, resume_cancelled=False, resume_pending=False, guard=None):
     expected = 'pending' if resume_pending else 'cancelled' if resume_cancelled else None
     with database(path) as db:
         check_target(db, message_id, original, chat, expected)
+        if guard is not None:
+            guard(db, chat, message_id)
         if expected:
             check_cancelled(db, chat, message_id, match, job, pending=resume_pending)
         if db.execute('SELECT 1 FROM goal_video_used WHERE chat_id=? AND (post=? OR digest=?)',
@@ -135,6 +137,9 @@ def finish(path, chat, message_id, status, text=None):
         db.execute("UPDATE goal_video_jobs SET status=? WHERE chat_id=? AND message_id=? AND status='manual_editing'",
                    (status, chat, message_id))
         if status == 'attached':
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='goal_video_diagnostics'").fetchone():
+                db.execute("UPDATE goal_video_diagnostics SET reason='attached',checked=?,detail='' "
+                           "WHERE chat_id=? AND message_id=?", (time.time(),chat,message_id))
             db.execute('UPDATE messages SET text=?,body=? WHERE chat_id=? AND message_id=? AND human=0',
                        (text[:1000], text[:3000], chat, message_id))
 
@@ -156,7 +161,8 @@ def connected_telegram(config_path, emit=print):
 
 
 def run(day, path, config_path, message_id, source_post, pages=4, apply=False, emit=print,
-        prepared=None, telegram=None, resume_cancelled=False, resume_pending=False):
+        prepared=None, telegram=None, resume_cancelled=False, resume_pending=False,
+        video_data=None, reservation_guard=None):
     try:
         if resume_cancelled and resume_pending:
             raise AttachError('Выбери один режим восстановления.')
@@ -182,7 +188,7 @@ def run(day, path, config_path, message_id, source_post, pages=4, apply=False, e
             if expected:
                 check_cancelled(db, chat, message_id, match, job, pending=resume_pending)
         telegram = telegram or connected_telegram(config_path, emit)
-        data = fetch_public(clip.url, video=True)
+        data = video_data if video_data is not None else fetch_public(clip.url, video=True)
         emit(f'MP4 получен: {len(data)/1024/1024:.2f} МБ.')
         # Recheck FNK after the potentially slow download, before reserving/editing.
         if match.id.startswith(('s365:', 'sports:')):
@@ -229,12 +235,18 @@ def run(day, path, config_path, message_id, source_post, pages=4, apply=False, e
                 )
         else:
             fresh = parse_broadcast(fetch_html(match.url), selection)
+        if reservation_guard is not None and (
+                fresh.status != 'finished' or fresh.id != match.id or fresh.kickoff != match.kickoff
+                or (fresh.home, fresh.away, fresh.home_score, fresh.away_score) !=
+                   (match.home, match.away, match.home_score, match.away_score)):
+            raise AttachError('Изменились данные финала для альбома.')
         if (fresh.home_score is None or fresh.away_score is None or
                 not any(g.score == tuple(goal['score']) and g.minute == goal['minute'] and
                         g.player == goal['player'] for g in fresh.goals) or
                 any(s < g for s, g in zip((fresh.home_score, fresh.away_score), goal['score']))):
             raise AttachError('После скачивания источник больше не подтверждает этот гол. Редактирование отменено.')
-        reserve(path, chat, message_id, match, job, original, clip, hashlib.sha256(data).hexdigest(), resume_cancelled, resume_pending)
+        reserve(path, chat, message_id, match, job, original, clip, hashlib.sha256(data).hexdigest(),
+                resume_cancelled, resume_pending, guard=reservation_guard)
         try:
             result = telegram.edit_video(chat, message_id, data, text)
             if not (isinstance(result, dict) and result.get('message_id') == message_id and
