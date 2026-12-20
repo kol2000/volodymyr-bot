@@ -92,6 +92,8 @@ def publish(checks,state=STATE):
     if not fresh:
         put('Очередь ИИ','warn','Телеметрия старше двух минут, проверьте основной процесс')
     summary=aggregate(checks,units,old,now)
+    from quality_stats import version
+    summary['prompt']=version()
     summary.update(version=subprocess.check_output(['git','-C',str(ROOT),'rev-parse','--short','HEAD'],text=True,timeout=4).strip(),
         database_size=(state/'bot.sqlite3').stat().st_size,active_matches=active,matches=matches,
         ai_queue=sum(q[0] for q in runtime.get('queues',[])) if fresh else None,video_queue=queue,

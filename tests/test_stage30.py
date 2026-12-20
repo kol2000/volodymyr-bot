@@ -20,6 +20,13 @@ def load_tests(loader,tests,pattern):
 
 
 class Stats(unittest.TestCase):
+    def test_discovery(self):
+        from bubus_mqtt import discovery,values
+        topics=dict(discovery(30))
+        self.assertEqual(len({p['unique_id'] for p in topics.values()}),22)
+        self.assertIsNone(values(dict(checked=1,expires=50),{},51))
+        self.assertEqual(topics,dict(discovery(30)))
+
     def test_passive_and_recovery(self):
         from operations import aggregate
         checks={'Soccer365':dict(status='unknown',detail='',checked=1),
