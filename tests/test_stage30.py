@@ -20,6 +20,18 @@ def load_tests(loader,tests,pattern):
 
 
 class Stats(unittest.TestCase):
+    def test_passive_and_recovery(self):
+        from operations import aggregate
+        checks={'Soccer365':dict(status='unknown',detail='',checked=1),
+                'ФНК':dict(status='error',detail='',checked=1)}
+        a=aggregate(checks,{}, {},1)
+        self.assertEqual(a['critical'],1)
+        self.assertEqual(a['components']['Soccer365']['status'],'INFO')
+        b=aggregate(checks,{},a,2)
+        self.assertEqual(a['events'],b['events'])
+        checks['ФНК'].update(status='ok',checked=3)
+        self.assertEqual(aggregate(checks,{},b,3)['critical'],0)
+
     def test_bins_and_rps(self):
         from v8_audit import metrics
         a=metrics([([.4,.3,.3],0),([0,1,0],1),([0,0,1],2)])

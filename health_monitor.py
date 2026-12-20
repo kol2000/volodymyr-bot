@@ -500,6 +500,11 @@ def run(write=False,deep=False):
                 update(connection,checks,client,config.get('owner_id'),time.time())
         except Exception as exc:
             checks['Футбольный аудит']=result('warn',type(exc).__name__+' · проверьте историю сверки и журнал доставки')
+        try:
+            from operations import publish
+            publish(checks)
+        except Exception as exc:
+            checks['Мониторинг']=result('error',type(exc).__name__+' · снимок не обновлён, проверьте доступ к файлам')
         atomic(HEALTH/'report.json',dict(checked=time.time(),components=checks))
         incidents,notices=incident_step(read(HEALTH/'incidents.json'),checks,time.time())
         # Record notification attempt BEFORE send; uncertain delivery is not retried immediately.
