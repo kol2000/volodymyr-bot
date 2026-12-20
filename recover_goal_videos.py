@@ -12,6 +12,7 @@ from common import STATE,CONFIG
 from desktop_reader import ready as desktop_ready,download as desktop_download
 from football_policy import excluded_competition
 from goal_videos import KEY,CHANNELS,VideoError,fetch_public,matches_goal,temporal_identity
+from goal_videos import EPL, english_game
 from goal_video_media import compact
 from attach_match_album import refresh_match
 from retained_goal_timeline import restore, TimelineError
@@ -79,6 +80,7 @@ def automatic(path=STATE/'bot.sqlite3',config=CONFIG,now=None, *, fetch=fetch_pu
                         (chat,now-WINDOW)).fetchall()
         targets=[r[:7] for r in rows if eligible(r[:7],r[7],now)]
         cursor=attach.setting(db,KEY+'catchup_cursor',0)
+        english_since=attach.setting(db,KEY+'english_since',float('inf'))
         if not targets:return
         selection={s['id']:s for s in attach.setting(db,PREFIX+'fnk_selection',[])}
         posts={mid:body for mid,body in db.execute('SELECT message_id,COALESCE(body,text) FROM messages '
@@ -97,10 +99,13 @@ def automatic(path=STATE/'bot.sqlite3',config=CONFIG,now=None, *, fetch=fetch_pu
     def partial(channel, reason):
         print(f'Догон голов: неполная история {channel} ({reason})',flush=True)
     for channel in CHANNELS:
+        if channel == EPL and not any(r[3]>=english_since and english_game(selection.get(r[2],{}).get('competition'))
+                                      for r in batch):
+            continue
         skipped=[]
         try:
             clips.extend(channel_history(channel,since,8,fetch=fetch,skipped=skipped,on_partial=partial))
-            if desktop_ready():
+            if channel != EPL and desktop_ready():
                 clips.extend(replace(c,url='desktop-reader:'+c.link) for c,r in skipped if r=='public_media_too_big')
         except Exception as error:
             print('Догон голов: '+channel+' '+type(error).__name__,flush=True)
@@ -166,8 +171,11 @@ def automatic(path=STATE/'bot.sqlite3',config=CONFIG,now=None, *, fetch=fetch_pu
     peers=list(pool.values())
     attached=0
     for match,job,sel,original in plans:
-        options=[c for c in clips if c.link not in used and matches_goal(c,job,now)
+        options=[c for c in clips if c.link not in used and (c.channel != EPL or job['created']>=english_since)
+                 and matches_goal(c,job,now)
                  and sum(matches_goal(c,other,now) for other in peers)==1]
+        if any(c.channel != EPL for c in options):
+            options=[c for c in options if c.channel != EPL]
         if len(options)!=1:continue
         clip=options[0]
         try:

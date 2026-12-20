@@ -119,6 +119,30 @@ class FootballPosts:
         # the first short "гол отменён" line for this same uniquely matched goal.
         return candidates[0] if candidates else payload.get('cancellation')
 
+    def everton_reaction(self, chat, match, before, current, send, allowed):
+        if match.status != 'live' or match.verified_correction:
+            return
+        teams = [name.strip().casefold() for name in (match.home, match.away)]
+        sides = [i for i,name in enumerate(teams) if name in ('эвертон','эвертон ливерпуль','everton','everton fc')]
+        if len(sides) != 1:
+            return
+        side = sides[0]
+        if (current[side] >= current[1-side] or current[side] != before[side]
+                or current[1-side] <= before[1-side] or not self.valid(chat,allowed)):
+            return
+        # Reserve before sending. Provider IDs can differ for the same fixture.
+        key = PREFIX + f'everton_reactions:{chat}'
+        with self.store.db() as db:
+            db.execute('BEGIN IMMEDIATE')
+            old = db.execute('SELECT value FROM settings WHERE key=?',(key,)).fetchone()
+            seen = [entry for entry in (json.loads(old[0]) if old else [])
+                    if abs(entry[0]-match.kickoff) < 6*3600]
+            if any(entry[1:] == [side,*current] for entry in seen):
+                return
+            seen.append([match.kickoff,side,*current])
+            db.execute('INSERT OR REPLACE INTO settings VALUES (?,?)',(key,json.dumps(seen)))
+        send(chat, '@frankyvidadim евертон ебут')
+
     def observe(self, chat, previous, match, checked, send, allowed):
         if excluded_competition(match.competition):
             return
@@ -240,6 +264,11 @@ class FootballPosts:
                            (sent['message_id'] if good else None,'confirmed' if good else 'uncertain',sig,number))
             if good and ready:
                 self.videos.enqueue(chat,match,ready,sent['message_id'],message,created=now)
+            if good:
+                try:
+                    self.everton_reaction(chat,match,before,current,send,allowed)
+                except Exception as error:
+                    LOG.warning('Реакция на гол Эвертону не подтверждена: %s',type(error).__name__)
         elif events:
             # A rollback updates the goal's own post. Period transitions still
             # receive their one existing lifecycle notification.

@@ -11,7 +11,7 @@ from live_football import MOSCOW
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--channel', choices=CHANNELS, help='Default: check both sources')
+    parser.add_argument('--channel', choices=CHANNELS, help='Default: check all sources')
     parser.add_argument('--download-test', action='store_true', help='Download one clip per source to memory; send/save nothing')
     parser.add_argument('--replay-date', type=lambda s: datetime.strptime(s, '%Y-%m-%d').date(),
                         help='Replay confirmed bot goal posts for this Moscow kickoff date; never edit Telegram')

@@ -21,7 +21,10 @@ from football_club_names import aliases as club_aliases
 from live_football import Document, FootballError, Node, PREFIX
 
 LOG = logging.getLogger('volodymyr')
-CHANNELS = ('matchpremier', 'idmanvideo')
+from english_goal_video import CHANNEL as EPL, supported as english_game, reason as english_reason
+
+BASE_CHANNELS = ('matchpremier', 'idmanvideo')
+CHANNELS = (*BASE_CHANNELS, EPL)
 KEY = PREFIX + 'videos:'
 INTERVAL = 30
 TTL = 2 * 60 * 60
@@ -170,7 +173,12 @@ def parse_channel(html, channel, skipped=None):
                       'no_native_video' if not videos else
                       'multiple_videos' if len(videos) != 1 else
                       'unsupported_media_url' if not media_url(videos[0]) else '')
-            clip = Clip(channel, int(identifier[1]), stamp.timestamp(), bodies[-1].text()[:3000],
+            text = bodies[-1].text()[:3000]
+            if channel == EPL:
+                text = text.split('💧', 1)[0].strip()
+                if reason == 'public_media_too_big':
+                    reason = 'no_native_video'
+            clip = Clip(channel, int(identifier[1]), stamp.timestamp(), text,
                         videos[0] if not reason else '')
             if reason:
                 if skipped is not None:
@@ -183,6 +191,14 @@ def parse_channel(html, channel, skipped=None):
 
 
 class PublicClips:
+    channels = BASE_CHANNELS
+
+    def include_english(self, enabled):
+        channels = CHANNELS if enabled else BASE_CHANNELS
+        if self.channels != channels:
+            self.channels = channels
+            self.cached_at = self.history_at = None
+
     def __init__(self, fetch=fetch_public, clock=time.time):
         self.fetch, self.clock = fetch, clock
         self.cached_at, self.cached, self.errors = None, [], {}
@@ -244,8 +260,8 @@ class PublicClips:
             except (FootballError, ValueError, RecursionError):
                 error = 'invalid_channel_page'
             return list(found.values()), error, channel, skipped
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            rows = list(pool.map(read, CHANNELS))
+        with ThreadPoolExecutor(max_workers=len(self.channels)) as pool:
+            rows = list(pool.map(read, self.channels))
         self.history_cached = [c for clips, _, _, _ in rows for c in clips]
         self.history_errors = {channel: error for _, error, channel, _ in rows if error}
         self.history_unavailable = [(c,r) for _,_,_,items in rows for c,r in items if r=='public_media_too_big']
@@ -265,8 +281,8 @@ class PublicClips:
                 return channel, [], str(error), []
             except (FootballError, ValueError, RecursionError):
                 return channel, [], 'invalid_channel_page', []
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            rows = list(pool.map(read, CHANNELS))
+        with ThreadPoolExecutor(max_workers=len(self.channels)) as pool:
+            rows = list(pool.map(read, self.channels))
         self.cached, self.errors = [], {}
         self.unavailable = []
         for channel, clips, error, skipped in rows:
@@ -898,6 +914,8 @@ def goal_match_reason(clip, job, now):
         return 'publication_before_window'
     if clip.timestamp > now + 120:
         return 'future_publication'
+    if clip.channel == EPL:
+        return english_reason(clip, job)
     text = goal_evidence_text(clip.text).casefold()
 
     # Explicit own-goal evidence must not be bypassed
@@ -1019,6 +1037,10 @@ class GoalVideos:
             ''')
             # A crash after editing must not repeat work or create a replacement post.
             db.execute("UPDATE goal_video_jobs SET status='uncertain' WHERE status='editing'")
+            db.execute("INSERT OR IGNORE INTO settings(key,value) VALUES (?,?)",
+                       (KEY+'english_since', json.dumps(self.clock())))
+            self.english_since = json.loads(db.execute("SELECT value FROM settings WHERE key=?",
+                                                     (KEY+'english_since',)).fetchone()[0])
 
     def enabled(self):
         return self.store.get(KEY + 'enabled', True) and self.store.get(PREFIX + 'enabled', False)
@@ -1046,7 +1068,7 @@ class GoalVideos:
                             (f'; {labels[detail]}' if reason=='expired' and detail in labels else '')
                             for n, reason, detail in diagnostics)
         return ('Видео голов: ' + ('включены' if self.enabled() else 'выключены') +
-                '\nИсточники: @matchpremier, @idmanvideo\n'
+                f'\nИсточники: @matchpremier, @idmanvideo, @{EPL}\n'
                 f'Ожидают ролик: {waiting}\nПоследняя ошибка: {self.store.get(KEY + "error", "") or "нет"}\n'
                 f'Проверка каждые 30 секунд при ожидающих голах; ожидание до {TTL // 60} минут.\n'
                 'РПЛ: через 90 секунд повторно просматриваем до 4 страниц; кэш ленты — 60 секунд.\n'
@@ -1149,6 +1171,11 @@ class GoalVideos:
                 self.diagnose(row, 'expired' if now >= row[4] else 'cancelled', previous[0] if previous else '')
         if not current:
             return
+        english_ids = {r[1] for r,j in current if r[3] >= self.english_since and english_game(j.get('competition'))}
+        if isinstance(self.source, PublicClips):
+            self.source.include_english(bool(english_ids))
+        def unavailable(row):
+            return any(ch != EPL or row[1] in english_ids for ch in self.source.errors)
         clips = self.source.recent()
         with self.store.db() as db:
             scanned = dict(db.execute('SELECT message_id,final_checked FROM goal_video_diagnostics WHERE chat_id=?', (self.store.get('chat_id'),)))
@@ -1161,10 +1188,10 @@ class GoalVideos:
             history = self.source.history()
             clips = list({c.link:c for c in [*history,*clips]}.values())
             for row in sweep:
-                self.diagnose(row, 'waiting', final=not self.source.errors)
+                self.diagnose(row, 'waiting', final=not unavailable(row))
         if hasattr(self.source,'idman_updates') and any(
                 30 <= now-row[3] <= 1800 and not domestic_broadcast(job.get('competition',''))
-                and not any(matches_goal(c,job,now) for c in clips)
+                and not any(matches_goal(c,job,now) for c in clips if c.channel!=EPL or row[1] in english_ids)
                 for row,job in current):
             clips=self.source.idman_updates(clips)
         self.store.set(KEY + 'checked', now)
@@ -1182,9 +1209,12 @@ class GoalVideos:
             reader_clips = [Clip(c.channel,c.post_id,c.timestamp,c.text,backend+c.link)
                             for c,r in getattr(self.source,'unavailable',[]) if r=='public_media_too_big']
             clips = list({c.link:c for c in [*reader_clips,*clips]}.values())
+        all_clips = clips
+        base_clips = [c for c in all_clips if c.channel != EPL]
         for row, job in current:
+            clips = all_clips if row[1] in english_ids else base_clips
             reasons = [goal_match_reason(c, job, now) for c in clips]
-            reason = ('source_unavailable' if self.source.errors else
+            reason = ('source_unavailable' if unavailable(row) else
                       'context_missing' if 'narrative_context_missing' in reasons else
                       'ambiguous' if 'ambiguous_narrative_goal' in reasons else 'waiting')
             related=[c for c in clips if c.channel=='matchpremier' and row[3]-180<=c.timestamp<=row[3]+900 and
@@ -1280,7 +1310,7 @@ class GoalVideos:
                             fresh_peers=[json.loads(r[0]) for r in db.execute('SELECT payload FROM goal_video_jobs WHERE chat_id=? AND created>=?',
                                                                            (row[0],self.clock()-2*3600))]
                         fresh_clips=self.source.recent()
-                        if self.source.errors:
+                        if unavailable(row):
                             self.diagnose(row,'source_unavailable','time_window_recheck_failed')
                             break
                         if not temporal_matches(clip,job,fresh_peers,[*clips,*fresh_clips],self.clock(),

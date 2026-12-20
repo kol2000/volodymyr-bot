@@ -16,7 +16,7 @@ from pathlib import Path
 from attach_goal_video import AttachError, check_target, connected_telegram, database
 from common import APIError, CONFIG, STATE
 from football_policy import excluded_competition
-from goal_videos import CHANNELS, MAX_VIDEO, fetch_public, media_url, own_post_nodes, norm, ALIASES, VideoError
+from goal_videos import BASE_CHANNELS as CHANNELS, MAX_VIDEO, fetch_public, media_url, own_post_nodes, norm, ALIASES, VideoError
 from kulichki_football import fetch_html, parse_broadcast
 from live_football import Document, MOSCOW
 from replay_goal_videos import read_history
