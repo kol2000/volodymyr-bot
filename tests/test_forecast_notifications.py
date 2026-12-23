@@ -33,6 +33,29 @@ class NotificationTests(unittest.TestCase):
   self.result();f.initialize(self.root,self.now)
   self.assertFalse(f.initialize(self.root,self.now+100))
   self.assertEqual(f.watch(self.root,self.send,self.now),[])
+ def test_italian_supercup_exact_once(self):
+  from dataclasses import replace
+  from live_football import Goal
+  from football_predictions import Predictions
+  import forecast_service as service
+  m=replace(fixtures.ForecastTests().match('Суперкубок Италии.'),home='Интер',away='Лацио',id='fnk:2026:26062')
+  f.initialize(self.root,m.kickoff-7200)
+  engine=Predictions(None,clock=lambda:m.kickoff-3600,fetcher=lambda url:'')
+  with patch('football_predictions.team_index',return_value={'интер':'home','лацио':'away'}), \
+       patch('football_predictions.canonical',side_effect=str.lower), \
+       patch('football_predictions.results',return_value=[]), \
+       patch('football_predictions.estimate',return_value=dict(probabilities=[37,19,44],score=[1,2])):
+   r=service.register(service.build(engine,m),self.root)
+  self.assertEqual(r['method'],'recent_form_poisson')
+  final=replace(m,status='finished',home_score=1,away_score=2,goals=tuple(
+   Goal(str(t),s,f'{t}′','Игрок','goal','') for t,s in [(29,(0,1)),(56,(0,2)),(76,(1,2))]))
+  now=m.kickoff+7300
+  self.assertEqual(service.settle(r,replace(final,goals=()),self.root,now),'regulation_unconfirmed')
+  self.assertFalse(f.watch(self.root,self.send,now))
+  self.assertEqual(service.settle(r,final,self.root,now),'recorded')
+  self.assertEqual(f.watch(self.root,self.send,now),[identity(r)])
+  self.assertIn('Интер — Лацио · 1:2',self.calls[0])
+  self.assertFalse(f.watch(self.root,self.send,now))
  def test_wrong_score_does_not_celebrate(self):
   f.initialize(self.root,self.now);self.result([3,1])
   self.assertEqual(f.watch(self.root,self.send,self.now),[])

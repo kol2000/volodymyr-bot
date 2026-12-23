@@ -30,7 +30,9 @@ class ForecastTests(unittest.TestCase):
  def test_cup_boundaries(self):
   for c in ('Кубок Англии','Кубок Италии','Кубок Германии','Кубок Франции'):
    self.assertEqual(service.competition_kind(c),'domestic_cup')
-  for c in ('Кубок Испании U-19','Кубок Испании женщины','Суперкубок Испании'):
+  for c in ('Суперкубок Испании','Суперкубок Италии.','Суперкубок России','Кубок английской лиги, 1/4 финала.'):
+   self.assertEqual(service.competition_kind(c),'domestic_cup')
+  for c in ('Кубок Испании U-19','Кубок Испании женщины','Суперкубок Италии U-19','Суперкубок УЕФА'):
    self.assertIsNone(service.competition_kind(c))
   self.assertEqual(service.competition_kind('Кубок России'),'russian_cup')
  def match(self,competition='Кубок России'):

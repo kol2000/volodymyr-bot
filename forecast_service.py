@@ -22,8 +22,8 @@ def competition_kind(name):
     n = name.casefold().replace('ё', 'е')
     if re.search(r'жен|молод|юнош|u[- ]?\d{2}|до \d{2}', n):
         return None
-    if 'кубок россии' in n: return 'russian_cup'
-    if re.search(r'\bкубок (?:англии|испании|италии|германии|франции|португалии|нидерландов|голландии|турции|украины)\b', n):
+    if re.search(r'\bкубок россии\b', n): return 'russian_cup'
+    if re.search(r'\b(?:(?:супер)?кубок (?:англии|испании|италии|германии|франции|португалии|нидерландов|голландии|турции|украины)|суперкубок россии|кубок английской лиги)\b', n):
         return 'domestic_cup'
     if 'лига чемпионов' in n: return 'champions_league'
     if 'лига европы' in n: return 'europa_league'
