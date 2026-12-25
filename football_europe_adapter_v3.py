@@ -41,6 +41,41 @@ def require(condition, message):
         raise RuntimeError(message)
 
 
+def confirmed_epl_date(fixture, day, score, *, journal=None, now=None):
+    """Corroborate a small move of a date-only fixture from a settled game."""
+    import re
+    from forecast_notifications import confirmed
+    from forecast_report_selection import select
+    from forecast_service import JOURNAL
+    from football_forecast_v8_single import mapped_team, mapping_module
+    now = now or datetime.now(timezone.utc)
+    if (fixture.get('competition') != 'EPL'
+            or fixture.get('schedule_status') != 'DISCOVERED'
+            or fixture.get('state_status') != 'STATE_UNAVAILABLE'
+            or fixture.get('kickoff_verified') is not False
+            or any(fixture.get(k) is not None for k in (
+                'kickoff_candidate_utc','finished','home_score','away_score','result_source','result_date'))
+            or not 1 <= abs((day-date.fromisoformat(fixture['date'])).days) <= 3
+            or day > now.date()):
+        return False
+    folder = JOURNAL if journal is None else journal
+    teams = mapping_module.load_mapping(('EPL',))['EPL']
+    records = [r for r in select(folder)
+               if mapping_module.LEAGUES.get(r['competition']) == 'EPL'
+               and datetime.fromtimestamp(r['kickoff'], timezone.utc).date() == day
+               and mapped_team(teams,r['home']) == fixture['home']
+               and mapped_team(teams,r['away']) == fixture['away']]
+    if len(records) != 1:
+        return False
+    record = records[0]
+    result = confirmed(folder,record)
+    return bool(result and re.fullmatch(r'https://www\.espn\.com/soccer/match/_/gameId/[1-9]\d*',
+                                        result.get('source',''))
+                and result.get('verified_kickoff',record['kickoff']) == record['kickoff']
+                and record['kickoff']+7200 <= result['checked'] <= now.timestamp()
+                and tuple(result['score_90']) == score)
+
+
 def load_csv_results(league, fixtures, source_dir=None):
 
     path = (SOURCE if source_dir is None else Path(source_dir)) / f"{league}_2026-27.csv"
@@ -179,6 +214,12 @@ def load_csv_results(league, fixtures, source_dir=None):
                 "LaLiga","102326","Rayo Vallecano","Athletic Club","2026-10-10",
                 "2026-12-09","2026-12-09T19:00:00+00:00") and mapping.validate_score(row,league)==(0,5):
             result_date=date.fromisoformat(fixture["date"])
+
+        if (league == 'EPL' and result_date != date.fromisoformat(fixture['date'])
+                and confirmed_epl_date(fixture,result_date,mapping.validate_score(row,league))):
+            # Only change the working copy. Keep the CSV date for training cutoffs.
+            fixture['original_calendar_date'] = fixture['date']
+            fixture['date'] = result_date.isoformat()
 
         if result_date != date.fromisoformat(fixture["date"]):
             if league != "LaLiga":
