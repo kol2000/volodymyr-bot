@@ -55,8 +55,8 @@ def summarize(folder, start, end):
                 or result.get('actual') != outcome(score)):
             raise ValueError('Invalid weekly result: ' + key)
         g['settled'] += 1
-        p = record['probabilities']
-        pick = max(range(3), key=lambda i: p[i]) if p else outcome(record['score'])
+        # The daily post publishes a score. Its outcome can differ from the 1X2 mode.
+        pick = outcome(record['score'])
         g['correct'] += pick == result['actual']
         g['exact'] += record['score'] == score
     return groups

@@ -34,6 +34,24 @@ class WeeklyTests(unittest.TestCase):
             path.write_text(json.dumps(value))
             with self.assertRaises(ValueError): summarize(root, start, end)
 
+    def test_daily_and_weekly_grade_published_score(self):
+        from forecast_notifications import daily_text
+        start = datetime(2026, 12, 29, tzinfo=MOSCOW)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for i, (pred, actual) in enumerate([([1,0],[0,5]), ([1,1],[1,1]), ([1,1],[0,0])]):
+                r = fixtures.ForecastTests().forecast()
+                kickoff = start.timestamp()+3600*i
+                r.update(match_id=f's365:{i}', kickoff=kickoff, created=kickoff-3600,
+                         score=pred, probabilities=[.25,.25,.5])
+                write_once(root/'observations'/(identity(r)+'.json'), dict(forecast=r, sha256=checksum(r)))
+                write_once(root/'results'/(identity(r)+'.json'), dict(forecast_sha256=checksum(r),
+                           match_id=r['match_id'], competition=r['competition'], actual=1 if i else 2, score_90=actual))
+            groups = summarize(root, start, start+timedelta(days=1))
+            self.assertEqual(groups['russian_cup'], dict(total=3, settled=3, correct=2, exact=1))
+            self.assertIn('2/3 (67%)', daily_text(groups, start))
+            self.assertIn('2 из 3 (67%)', render(groups, start, start+timedelta(days=7)))
+
     def test_empty(self):
         start, end = period(datetime(2026, 11, 30, 10, tzinfo=MOSCOW))
         text = render({}, start, end)
