@@ -63,6 +63,17 @@ class SituationTests(unittest.TestCase):
             self.bot._process_job(job)
         claim.assert_not_called();self.assertEqual(self.f.telegram.sent,[])
 
+    def test_short_story_after_manual_reply(self):
+        now=time.time()
+        self.store.add_message(self.f.update('Как же они с двух метров мимо ворот пробили',number=10,age=30)['message'])
+        with patch('bot.time.time',return_value=now-301):
+            self.store.claim_send('manual',-100)
+        self.assertFalse(self.bot.auto_eligible(-100,now-2))
+        self.assertTrue(s.consider(self.bot,now))
+        self.assertIsNotNone(self.store.claim_send('automatic',-100))
+        with patch('bot.time.time',return_value=now+600):
+            self.assertIsNone(self.store.claim_send('automatic',-100))
+
     def test_existing_automatic_limits(self):
         self.store.add_message(self.f.update('текст',number=10)['message'])
         for i in range(5):

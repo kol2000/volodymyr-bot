@@ -553,7 +553,7 @@ class Store(FeatureStore, LearningStore, ParticipantStore):
                     return None
             row = db.execute('SELECT max(timestamp) FROM sends WHERE chat_id=?', (chat_id,)).fetchone()
             last = row[0] or 0
-            if now - last < (3600 if kind == 'automatic' else 1 if fast_utility else 15):
+            if (not self.auto_spacing(db,chat_id,now) if kind == 'automatic' else now-last < (1 if fast_utility else 15)):
                 LOG.info('Отправка пропущена: причина=send_cooldown; режим=%s', kind)
                 return None
             if tease_user_id is not None:
@@ -588,6 +588,12 @@ class Store(FeatureStore, LearningStore, ParticipantStore):
             db.execute('DELETE FROM greetings WHERE timestamp<?', (now - 30 * 86400,))
             db.execute('DELETE FROM sends WHERE timestamp<?', (now - 30 * 86400,))
             return cursor.lastrowid
+
+    @staticmethod
+    def auto_spacing(db, chat_id, now):
+        return not db.execute("SELECT 1 FROM sends WHERE chat_id=? AND (timestamp>? OR "
+                              "(kind='automatic' AND timestamp>?)) LIMIT 1",
+                              (chat_id,now-300,now-3600)).fetchone()
 
     def last_send(self, chat_id):
         with self.db() as db:
@@ -703,7 +709,10 @@ class Bot:
             return False
         if self.store.get('adaptive', True) and self.store.busy_chat(chat_id, now):
             return False
-        return self.store.counts().get('automatic', 0) < 5 and now - self.store.last_send(chat_id) >= 3600
+        if self.store.counts().get('automatic', 0) >= 5:
+            return False
+        with self.store.db() as db:
+            return self.store.auto_spacing(db, chat_id, now)
 
     def has_pending(self, chat_id, user_id):
         with self.lock:
