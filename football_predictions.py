@@ -29,6 +29,19 @@ V8_MODE = os.environ.get(
 if V8_MODE not in ("off", "shadow", "on"):
     V8_MODE = "off"
 
+CLUBS += r'|арсенал|фулх[еэ]м'
+
+
+def short_prediction(body):
+    match = re.fullmatch(r'(?:ну\s+)?(?:шо|что|ч[её])(?:\s+там)?\s+на\s+(.+?)[?!. ]*', body, re.I)
+    if not match:
+        return None
+    from football_club_names import aliases
+    team = re.sub(r'\b(?:сегодня|завтра|седня)\b', '', match[1], flags=re.I).strip()
+    if re.fullmatch(CLUBS, team, re.I) or aliases(team, canonical):
+        return match[1]
+
+
 def canonical(name):
     value = ' '.join(re.findall(r'\w+', name.casefold().replace('ё','е')))
     return {'динамо москва':'динамо','динамо московское':'динамо','цска москва':'цска',
@@ -49,9 +62,12 @@ def request(value, command='', addressed=False, context=None, now=None):
     nickname=re.match(r'^(?:бубус|бубуська|володька)[ ,:!]+',value,re.I)
     addressed=addressed or bool(nickname) or command in ('/bubus','/predict')
     body=value[nickname.end():].strip() if nickname else value.strip()
+    short = short_prediction(body) if addressed else None
+    if short:
+        body = 'прогноз на ' + short
     body=re.sub(r'\b(\d{1,2})\s+('+'|'.join(MONTHS)+r')(?:\s+(20\d{2}))?\b',lambda m:f'{int(m[1]):02d}.{MONTHS.index(m[2].lower())+1:02d}'+('.'+m[3] if m[3] else ''),body,flags=re.I)
     dated=bool(re.search(r'\d{1,2}\.\d{1,2}|\b(?:сегодня|завтра|вчера|сегодняшн\w*|седня)\b',body,re.I))
-    if context and dated and not re.search(r'\b(?:'+CLUBS+r')\b',body,re.I):
+    if context and dated and not short and not re.search(r'\b(?:'+CLUBS+r')\b',body,re.I):
         body+=' '+context['filter']
     explicit=bool(re.search(r'\b(?:прогноз\w*|предсказан\w*|предскажи)\b',body,re.I))
     if explicit and not re.search(r'\bматч\w*|\bфутбол\w*',body,re.I) and re.search(r'\b(?:погод\w*|курс\w*|валют\w*|биткоин\w*|акци[яий]\w*)\b',body,re.I):

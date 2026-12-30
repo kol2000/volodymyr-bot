@@ -6,6 +6,18 @@ import football_predictions as p
 from live_football import MOSCOW,Match,select_matches
 
 class SingleTeamTests(unittest.TestCase):
+ def test_arsenal_first_try(self):
+  match=Match('s365:124','Чемпионат Англии','Фулхэм','Арсенал',self.now+3600,'scheduled','',None,None,'https://soccer365.ru/games/124/')
+  for phrase in ('бубус шо на арсенал?', 'Фулхем арсенал дай прогноз', 'что там на Арсенал сегодня?', 'чё на фулхем?', 'бубус дай прогноз на арсенал'):
+   req=p.request(phrase,addressed=True,now=self.now)
+   self.assertEqual(req['kind'],'football_prediction')
+   expected=[match,self.match] if phrase=='чё на фулхем?' else [match]
+   self.assertEqual(select_matches([match,self.match],req['filter']),expected)
+   if phrase.startswith('Фулхем'):
+    self.assertIn('фулхем',req['filter'].lower())
+  for phrase in ('шо на арсенал?', 'бубус что на ужин?', 'бубус шо на арсенал говорят в прессе?'):
+   self.assertIsNone(p.request(phrase,now=self.now))
+
  def setUp(self):
   self.now=datetime(2026,12,3,21,56,tzinfo=MOSCOW).timestamp()
   self.match=Match('s365:123','Чемпионат Англии','Тоттенхэм Хотспур','Фулхэм',self.now+3600,'scheduled','',None,None,'https://soccer365.ru/games/123/')
