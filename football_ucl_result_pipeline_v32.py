@@ -4,6 +4,8 @@
 import argparse
 import subprocess
 import sys
+import sqlite3
+from datetime import datetime, timedelta, timezone
 
 from pathlib import Path
 
@@ -44,6 +46,17 @@ def run(mode=None):
     return result.returncode
 
 
+def due(db, now):
+    with sqlite3.connect(Path(db).resolve().as_uri()+'?mode=ro', uri=True) as conn:
+        rows = conn.execute("""SELECT f.kickoff_utc, r.fixture_id
+            FROM fixtures f LEFT JOIN results r ON r.fixture_id=f.id
+            WHERE f.competition='UCL'""").fetchall()
+    if not rows:
+        raise ValueError('Empty UCL fixture registry')
+    return any(done is None and datetime.fromisoformat(kickoff.replace('Z','+00:00'))
+               + timedelta(hours=12) <= now for kickoff, done in rows)
+
+
 def main():
 
     parser = argparse.ArgumentParser()
@@ -55,8 +68,7 @@ def main():
 
     args = parser.parse_args()
 
-    if args.write:
-
+    if args.write and due(ROOT/'state/football_forward/forward_v14.sqlite3', datetime.now(timezone.utc)):
         subprocess.run(
             [
                 sys.executable, "-u", "-B",
@@ -71,6 +83,10 @@ def main():
         run("--observe")
         run("--commit")
 
+    elif args.write:
+        print("UCL: no results due for verification; local settlement only")
+
+    if args.write:
         subprocess.run(
             [
                 sys.executable, "-B",

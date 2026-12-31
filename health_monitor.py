@@ -276,6 +276,23 @@ def coverage_rows(day, journal, primary, matches, cached_rows):
     return rows or cached_rows
 
 
+def reuse_finished_dates(rows):
+    """Use verified final cards before spending the FNK network budget."""
+    import kulichki_football as fnk
+    try:
+        with db() as conn:
+            data=conn.execute('SELECT value FROM settings WHERE key=?',(fnk.PREFIX+'fnk_selection',)).fetchone()
+        if not data:return rows
+        def key(r):return tuple(r.get(k) for k in ('id','home','away'))
+        dates={key(r):r['kickoff'] for r in json.loads(data[0])
+               if r.get('status')=='finished' and str(r.get('id')).startswith('fnk:')
+               and isinstance(r.get('kickoff'),(float,int)) and 0<r['kickoff']<=time.time()}
+        return [dict(r,kickoff=dates[key(r)]) if key(r) in dates and 'kickoff' not in r and not r.get('fixture')
+                else r for r in rows]
+    except (sqlite3.Error,ValueError,TypeError,AttributeError):
+        return rows
+
+
 def sources_and_coverage():
     import kulichki_football as fnk
     import soccer365_football as soccer
@@ -315,7 +332,7 @@ def sources_and_coverage():
         rows=soccer.listing(html,include_regions=True) if html else []
         if rows and not pause:
             out['Soccer365']=result('ok',f'В кэше матчей — {len(rows)}')
-        rows=coverage_rows(today,JOURNAL,primary,matches,rows)
+        rows=reuse_finished_dates(coverage_rows(today,JOURNAL,primary,matches,rows))
         known=set()
         for path in (JOURNAL/'observations').glob('*.json'):
             r=read_observation(path)
