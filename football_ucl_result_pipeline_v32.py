@@ -73,7 +73,7 @@ def main():
             [
                 sys.executable, "-u", "-B",
                 str(ROOT / "football_uefa_fetch_v24.py"),
-                "--fetch", "--attempts", "2",
+                "--fetch", "--require-uefa", "--attempts", "2",
             ],
             cwd=ROOT,
             check=True,

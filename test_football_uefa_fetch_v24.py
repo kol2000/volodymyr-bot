@@ -8,6 +8,30 @@ import football_uefa_fetch_v24 as v24
 
 
 class V24Tests(unittest.TestCase):
+    def test_schedule_must_match_exactly(self):
+        from datetime import datetime, timezone
+        kickoff = datetime(2027,1,19,17,45,tzinfo=timezone.utc)
+        expected = {(kickoff,'Arsenal','Liverpool')}
+        members = [dict(homeAway=s,team=dict(displayName=t))
+                   for s,t in [('home','Arsenal'),('away','Liverpool')]]
+        game = dict(date=kickoff.isoformat(), competitions=[dict(competitors=members)],
+                    status=dict(type=dict(name='STATUS_SCHEDULED')))
+        v24.check_schedule(expected,[dict(events=[game])])
+        for events in ([],[game,game],[dict(game,date='2027-01-19T18:45Z')],
+                       [dict(game,status=dict(type=dict(name='STATUS_POSTPONED')))]):
+            with self.assertRaises(ValueError):
+                v24.check_schedule(expected,[dict(events=events)])
+        with self.assertRaises(ValueError):
+            v24.check_schedule({(kickoff,'Liverpool','Arsenal')},[dict(events=[game])])
+
+    def test_403_schedule_only(self):
+        from urllib.error import HTTPError
+        error = HTTPError('url',403,'Forbidden',{},None)
+        with patch.object(v24,'fetch_once',side_effect=error), patch.object(v24,'confirm_schedule') as confirm:
+            self.assertEqual(v24.main(['--fetch']),0)
+            self.assertEqual(v24.main(['--fetch','--require-uefa']),2)
+            confirm.assert_called_once()
+
     def test_validation_rejects_small_html(self):
         with self.assertRaisesRegex(ValueError, 'length'):
             v24.validate(b'bad', Path('/ignored'))

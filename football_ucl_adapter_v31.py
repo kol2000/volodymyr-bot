@@ -44,10 +44,13 @@ def load(round_no=6, now=None):
         "Invalid cache timezone",
     )
 
-    require(
-        timedelta(0) <= now - fetched <= timedelta(hours=2),
-        "UEFA cache is stale or future",
-    )
+    require(fetched <= now, "Future UEFA timestamp")
+    if now - fetched > timedelta(hours=2):
+        proof = json.loads(META.with_suffix('.espn.json').read_text())
+        checked = datetime.fromisoformat(proof['checked'])
+        require(proof['sha256'] == metadata['sha256'] and proof['count'] > 0
+                and fetched <= checked <= now and now-checked <= timedelta(hours=2),
+                "Missing fresh ESPN schedule confirmation")
 
     require(
         metadata["source_url"] == v15.UEFA,

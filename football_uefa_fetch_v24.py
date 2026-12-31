@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """V24: fetch and atomically cache a validated UEFA UCL schedule.
 
-No ESPN calls, result observations, predictions, or SQLite writes.
+ESPN may corroborate future fixtures only. No result or SQLite writes.
 No stale HTML overwrite on network/parse/fixture verification failure.
 """
 import argparse
@@ -85,6 +85,52 @@ def cache_validated(raw: bytes, html: Path, metadata: Path, fixtures_csv: Path, 
     print(f'CACHE UPDATED: {html}', flush=True)
 
 
+def check_schedule(expected, docs):
+    idx = v22.v20.alias_index()
+    seen = set()
+    for doc in docs:
+        for event in doc['events']:
+            kickoff = datetime.fromisoformat(event['date'].replace('Z', '+00:00'))
+            if kickoff.tzinfo is None:
+                raise ValueError('Missing ESPN timezone')
+            if kickoff < min(expected)[0]:
+                continue
+            if event['status']['type']['name'] != 'STATUS_SCHEDULED':
+                raise ValueError('Unexpected ESPN fixture status')
+            comp, = event['competitions']
+            first, second = comp['competitors']
+            sides = {c['homeAway']: idx[c['team']['displayName'].strip().casefold()]
+                     for c in (first, second)}
+            key = kickoff, sides['home'], sides['away']
+            if key in seen or key not in expected:
+                raise ValueError('Duplicate or changed ESPN fixture')
+            seen.add(key)
+    if not expected or seen != expected:
+        raise ValueError('Incomplete ESPN schedule')
+
+
+def confirm_schedule(args):
+    raw = args.html.read_bytes()
+    meta = json.loads(args.metadata.read_text())
+    digest = hashlib.sha256(raw).hexdigest()
+    if meta['source_url'] != v16.URL or meta['sha256'] != digest:
+        raise ValueError('Unverified UEFA cache')
+    validate(raw, args.fixtures)
+    calendar, _ = v22.verified_calendar(raw, args.fixtures)
+    now = datetime.now(timezone.utc)
+    expected = {(k, v22.v17.NAMES[h], v22.v17.NAMES[a])
+                for games in calendar.values() for k,h,a in games if k > now}
+    if not expected:
+        raise ValueError('No future fixtures to confirm')
+    endpoints = []
+    docs, hashes = v22.get_espn({k.date().isoformat() for k,_,_ in expected}, endpoints=endpoints)
+    check_schedule(expected, docs)
+    info = dict(checked=now.isoformat(), sha256=digest, endpoints=endpoints,
+                hashes=hashes, count=len(expected))
+    atomic_write(args.metadata.with_suffix('.espn.json'), json.dumps(info).encode())
+    print('ESPN confirmed future UCL fixtures:', len(expected), 'UEFA cache unchanged')
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
     mode = ap.add_mutually_exclusive_group()
@@ -95,6 +141,7 @@ def main(argv=None):
     ap.add_argument('--fixtures', type=Path, default=SNAPSHOT)
     ap.add_argument('--attempts', type=int, default=3)
     ap.add_argument('--timeout', type=int, default=22)
+    ap.add_argument('--require-uefa', action='store_true')
     args = ap.parse_args(argv)
     try:
         if args.check:
@@ -116,6 +163,11 @@ def main(argv=None):
             except (OSError, ValueError, TimeoutError) as exc:
                 errors.append(str(exc))
                 print(f'ATTEMPT {i}/{args.attempts} FAILED: {exc}', flush=True)
+                if getattr(exc, 'code', None) == 403:
+                    if args.fetch and not args.require_uefa:
+                        confirm_schedule(args)
+                        return 0
+                    break
                 if i < args.attempts:
                     time.sleep(2)
         raise RuntimeError('all UEFA attempts failed; existing HTML cache unchanged: ' + '; '.join(errors))
