@@ -17,6 +17,31 @@ NEW='A'*11
 
 
 class YouTubeTests(unittest.TestCase):
+    def test_rss_outage(self):
+        with patch.object(ym,'feed',side_effect=TimeoutError),patch.object(ym,'listing',return_value={NEW}):
+            ym.poll(self.m)
+        self.m.work(self.pub,self.prepared,lambda v,r:{})
+        self.assertEqual(self.m.status()['counts']['pending'],1)
+        self.assertFalse(self.sent)
+        self.m.scan({NEW:900},{NEW})
+        self.now+=500
+        self.m.work(self.pub,self.prepared,lambda v,r:{})
+        self.assertEqual(self.m.status()['counts']['skipped'],1)
+        self.assertFalse(self.sent)
+
+    def test_health_grace_only_for_transient_poll_errors(self):
+        import health_monitor as h
+        with patch.object(h,'unit',return_value='active'),patch.object(h.time,'time',side_effect=lambda:self.now):
+            with patch.object(h,'STATE') as state:
+                state.__truediv__.return_value=self.root/'monitor.sqlite3'
+                self.m.put('source_error','source_poll_failed')
+                self.assertEqual(h.youtube_health()['status'],'ok')
+                self.m.put('worker_error','worker_failed')
+                self.assertEqual(h.youtube_health()['status'],'warn')
+                self.m.put('worker_error',None)
+                self.now+=600
+                self.assertEqual(h.youtube_health()['status'],'warn')
+
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
         self.root=Path(self.temp.name);self.now=1000

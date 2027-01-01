@@ -1,6 +1,6 @@
 """One fixed-channel YouTube monitor, durable delivery journal, no history flood.
 
-RSS and the channel's /videos tab must agree. First initialization establishes a
+Only /videos entries qualify. RSS dates have a metadata fallback. Initialization establishes a
 baseline. A network timeout after a send is quarantined, never blindly retried.
 """
 import argparse
@@ -150,6 +150,8 @@ class Monitor:
                 status='pending' if published is None or started<=published<=now+300 else 'baseline'
                 db.execute('INSERT OR IGNORE INTO videos(id,status,discovered,published) VALUES (?,?,?,?)',
                            (vid,status,now,published))
+                if published is not None:
+                    db.execute("UPDATE videos SET published=? WHERE id=? AND published IS NULL AND status='pending'",(published,vid))
             db.execute('INSERT OR REPLACE INTO meta VALUES (?,?)',('last_poll',json.dumps(now)))
             db.execute('INSERT OR REPLACE INTO meta VALUES (?,?)',('source_error',json.dumps(None)))
 
@@ -164,7 +166,10 @@ class Monitor:
             try:
                 info=metadata_fn(vid,self.root)
                 published=row['published'] or info.get('timestamp')
-                if type(published) not in (int,float) or published < self.get('started'):
+                if type(published) not in (int,float):
+                    self.retry(vid,'publication_date_unknown')
+                    return True
+                if published < self.get('started'):
                     raise Ineligible('published_before_activation_or_date_unknown')
                 if published > self.clock()+300:raise Ineligible('future_publication')
                 prepared=prepare_fn(vid,self.root)
@@ -257,6 +262,18 @@ class Monitor:
                 shutil.rmtree(path)
 
 
+def poll(monitor):
+    try:
+        entries=feed()
+    except OSError as exc:
+        # /videos and per-video metadata both check channel identity.
+        print('RSS unavailable; checking channel listing:',type(exc).__name__,flush=True)
+        entries={}
+    videos=listing(monitor.root)
+    if not videos:raise ValueError('channel_listing_empty')
+    monitor.scan(entries,videos)
+
+
 def serve(monitor, publisher):
     monitor.recover();future=None;last=0
     with ThreadPoolExecutor(max_workers=1) as pool:
@@ -265,9 +282,10 @@ def serve(monitor, publisher):
             now=time.time()
             if now-last>=60:
                 try:
-                    monitor.scan(feed(),listing(monitor.root));monitor.cleanup()
-                except Exception:
-                    monitor.put('source_error','source_poll_failed')
+                    poll(monitor);monitor.cleanup()
+                except Exception as exc:
+                    reason=str(exc) if str(exc) in ('wrong_feed_channel','wrong_feed_entry','channel_identity_changed','channel_listing_empty','media_command_failed') else type(exc).__name__
+                    monitor.put('source_error',reason)
                 last=now
                 print(json.dumps(monitor.status(),ensure_ascii=False),flush=True)
             if future is None or future.done():

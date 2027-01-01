@@ -15,7 +15,7 @@ DATE_RE = re.compile(
     r"^\d{1,2}\s+"
     r"(?:января|февраля|марта|апреля|мая|июня|"
     r"июля|августа|сентября|октября|ноября|декабря)"
-    r"\s+\d{2}:\d{2}$"
+    r"(?:\s+\d{4})?\s+\d{2}:\d{2}$"
 )
 
 SCORE_RE = re.compile(r"^\d{1,2}:\d{1,2}$")
@@ -155,6 +155,19 @@ def extract_round(tokens, number):
     return candidates[0]
 
 
+def season_date(value):
+    # Sport-Express adds a year to previous calendar years after New Year.
+    parts = value.split()
+    if len(parts) == 4:
+        day, month, year, clock = parts
+        start = int(URL.split('/')[-3].split('-')[0])
+        expected = start + int(month in ('января','февраля','марта','апреля','мая','июня'))
+        if int(year) != expected:
+            raise ValueError('Sport-Express date outside RPL season')
+        return f'{day} {month} {clock}'
+    return value
+
+
 def parse_matches(tokens):
 
     positions = [
@@ -174,7 +187,7 @@ def parse_matches(tokens):
 
         chunk = tokens[start:end]
 
-        date_text = chunk[0]["text"]
+        date_text = season_date(chunk[0]["text"])
 
         if len(chunk) < 4:
             raise RuntimeError(

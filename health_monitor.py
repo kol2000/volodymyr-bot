@@ -366,8 +366,15 @@ def youtube_health():
     if not values.get('started'):return result('ok','Монитор YouTube ещё не активирован')
     age=time.time()-values.get('last_poll',0)
     bad=counts.get('failed',0)+counts.get('uncertain',0)
-    good=unit('bubus-youtube-monitor.service')=='active' and age<600 and not bad and not values.get('source_error') and not values.get('worker_error')
-    return result('ok' if good else 'warn',f'YouTube РПЛ: проверка {int(age/60)} мин назад; опубликовано {counts.get("published",0)}; ошибок/неподтверждённых отправок {bad}')
+    issues=[]
+    if unit('bubus-youtube-monitor.service')!='active':issues.append('служба неактивна')
+    if values.get('worker_error'):issues.append('ошибка обработки видео')
+    if bad:issues.append(f'ошибок/неподтверждённых отправок {bad}')
+    source=values.get('source_error')
+    if age>=600 or source in ('wrong_feed_channel','wrong_feed_entry','channel_identity_changed'):
+        issues.append('нет свежей проверки' if not source else f'ошибка источника ({source})')
+    detail=f'Последняя успешная проверка {int(age/60)} мин назад; опубликовано {counts.get("published",0)}'
+    return result('warn' if issues else 'ok','; '.join(issues+[detail]))
 
 
 def forecasts():

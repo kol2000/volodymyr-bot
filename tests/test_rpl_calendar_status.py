@@ -3,6 +3,14 @@ from football_rpl_se_calendar_v1 import parse_matches
 
 
 class CalendarStatusTests(unittest.TestCase):
+    def test_explicit_year(self):
+        from football_rpl_se_calendar_v1 import DATE_RE, season_date
+        for value in ('24 июля 2026 20:00', '24 июля 20:00', '1 марта 2027 16:00'):
+            self.assertTrue(DATE_RE.fullmatch(value))
+            self.assertEqual(len(season_date(value).split()),3)
+        with self.assertRaises(ValueError):
+            season_date('24 июля 2027 20:00')
+
     def parse(self, status):
         return parse_matches([dict(text=t, href=None) for t in
             ['5 декабря 15:15', status, 'Родина', '6', ':', '3', 'ЦСКА']])[0]
